@@ -832,7 +832,7 @@ export default function App() {
             </div>
 
             <label style={{ fontSize: 11, color: THEME.muted, display: 'block', marginBottom: 4 }}>Your UPI ID (Buyers can copy with 1 tap)</label>
-            <input style={input} placeholder="e.g. akshay@okaxis" value={form.upi_id} onChange={(e) => setForm({ ...form, upi_id: e.target.value })} />
+            <input style={input} placeholder="e.g. trader@upi" value={form.upi_id} onChange={(e) => setForm({ ...form, upi_id: e.target.value })} />
 
             <label style={{ display: 'block', background: THEME.bg, border: `1px dashed ${THEME.gold}`, borderRadius: 10, padding: 11, textAlign: 'center', marginBottom: 10, cursor: 'pointer', fontSize: 12, fontWeight: 600, color: THEME.gold }}>
               {form.payment_qr ? '✅ INR Receiving QR Attached (Tap to change)' : '📷 Upload INR Receiving QR Code (Optional)'}
