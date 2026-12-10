@@ -7,31 +7,61 @@ const SUPPORTED_COINS = [
     id: 'USDT_TRC20',
     coin: 'USDT',
     network: 'TRON (TRC20)',
+    shortNet: 'TRC20',
     chain: 'tron',
+    color: '#26A17B',
     address: 'TJAQXhpn9Cnoan7oFQk616vB5hJYzAMBWr',
   },
   {
     id: 'USDT_ERC20',
     coin: 'USDT',
     network: 'Ethereum (ERC20)',
+    shortNet: 'ERC20',
     chain: 'evm',
+    color: '#26A17B',
     address: '0x4cc351ff40c6490431d975c0b572b163bfb54817',
   },
   {
     id: 'SOL',
     coin: 'SOL',
     network: 'Solana',
+    shortNet: 'SOL',
     chain: 'solana',
+    color: '#14F195',
     address: 'e3QFBZ83aETTmU2eFxvCYybyjW8dFMFzqGFSBsjsaMr',
   },
   {
     id: 'BTC',
     coin: 'BTC',
     network: 'Bitcoin',
+    shortNet: 'BTC',
     chain: 'bitcoin',
+    color: '#F7931A',
     address: '1K7jJNvEB2tGfg1nKE8BM1NRezFzs2RGea',
   },
 ];
+
+// Pro Exchange Theme Tokens (Binance / Bybit Obsidian + Gold + Emerald)
+const THEME = {
+  bg: '#0B0E11',
+  surface: '#181A20',
+  surfaceAlt: '#1E2329',
+  border: '#2B3139',
+  text: '#EAECEF',
+  muted: '#848E9C',
+  gold: '#FCD535',
+  goldDark: '#181A20',
+  green: '#0ECB81',
+  greenSoft: 'rgba(14, 203, 129, 0.14)',
+  red: '#F6465D',
+  redSoft: 'rgba(246, 70, 93, 0.14)',
+};
+
+function haptic(type = 'light') {
+  try {
+    window.Telegram?.WebApp?.HapticFeedback?.impactOccurred(type);
+  } catch (_e) {}
+}
 
 async function apiFetch(path, options = {}) {
   const initData = window.Telegram?.WebApp?.initData || '';
@@ -75,6 +105,31 @@ function compressImageToDataUrl(file, maxDim = 650) {
   });
 }
 
+function CoinBadge({ coin, size = 28 }) {
+  const sym = (coin || 'USDT').toUpperCase();
+  const bg = sym === 'USDT' ? '#26A17B' : sym === 'SOL' ? '#9945FF' : '#F7931A';
+  const label = sym === 'USDT' ? '₮' : sym === 'SOL' ? 'S' : '₿';
+  return (
+    <span
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        width: size,
+        height: size,
+        borderRadius: '50%',
+        background: bg,
+        color: '#fff',
+        fontWeight: 800,
+        fontSize: Math.round(size * 0.5),
+        flexShrink: 0,
+      }}
+    >
+      {label}
+    </span>
+  );
+}
+
 export default function App() {
   const [tab, setTab] = useState('offers');
   const [me, setMe] = useState(null);
@@ -82,6 +137,7 @@ export default function App() {
   const [authError, setAuthError] = useState('');
 
   const [offers, setOffers] = useState([]);
+  const [coinPillFilter, setCoinPillFilter] = useState('ALL');
   const [chainFilter, setChainFilter] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
 
@@ -112,7 +168,7 @@ export default function App() {
     asset_choice: 'USDT_TRC20',
     amount: '',
     payment_type: 'fiat',
-    payment_method: '',
+    payment_method: 'UPI / PhonePe',
     price: '',
     price_currency: 'INR',
     terms: '',
@@ -125,6 +181,10 @@ export default function App() {
     if (tg) {
       tg.ready();
       tg.expand();
+      try {
+        tg.setHeaderColor('#0B0E11');
+        tg.setBackgroundColor('#0B0E11');
+      } catch (_e) {}
     }
     apiFetch('/api/me')
       .then((d) => {
@@ -133,6 +193,12 @@ export default function App() {
       })
       .catch((e) => setAuthError(e.message));
   }, []);
+
+  const switchTab = (nextTab) => {
+    haptic('light');
+    setActiveTrade(null);
+    setTab(nextTab);
+  };
 
   const loadOffers = async () => {
     setLoading(true);
@@ -196,6 +262,7 @@ export default function App() {
   }, [tab, chainFilter, typeFilter, isAdmin]);
 
   const handleCopyAddress = (addr) => {
+    haptic('medium');
     navigator.clipboard?.writeText(addr);
     setCopiedAddr(true);
     setTimeout(() => setCopiedAddr(false), 2000);
@@ -203,6 +270,7 @@ export default function App() {
 
   const handleDepositSubmit = async (e) => {
     e.preventDefault();
+    haptic('medium');
     setStatusMsg('');
     try {
       await apiFetch('/api/wallet/deposit', {
@@ -215,7 +283,7 @@ export default function App() {
       });
       setDepositAmount('');
       setDepositTxHash('');
-      setStatusMsg('Deposit submitted! Your balance will credit once verified.');
+      setStatusMsg('Deposit proof submitted. Balance will credit after verification.');
       loadWallet();
     } catch (err) {
       setStatusMsg(`Error: ${err.message}`);
@@ -223,6 +291,7 @@ export default function App() {
   };
 
   const handleApproveDeposit = async (depId) => {
+    haptic('medium');
     try {
       await apiFetch(`/api/admin/deposits/${depId}/approve`, { method: 'POST' });
       setStatusMsg(`Deposit #${depId} approved & credited!`);
@@ -238,7 +307,7 @@ export default function App() {
     try {
       const compressed = await compressImageToDataUrl(file);
       setForm((prev) => ({ ...prev, payment_qr: compressed }));
-      setStatusMsg('QR code attached to offer!');
+      setStatusMsg('INR receiving QR attached!');
     } catch (err) {
       setStatusMsg(`QR error: ${err.message}`);
     }
@@ -246,6 +315,7 @@ export default function App() {
 
   const handleCopyUpi = (upi) => {
     if (!upi) return;
+    haptic('medium');
     navigator.clipboard?.writeText(upi);
     setCopiedUpi(true);
     setTimeout(() => setCopiedUpi(false), 2000);
@@ -254,6 +324,7 @@ export default function App() {
   const handleSaveTradeUpi = async (e) => {
     e.preventDefault();
     if (!activeTrade || !tradeUpiInput.trim() || upiSaving) return;
+    haptic('light');
     setUpiSaving(true);
     setStatusMsg('');
     try {
@@ -264,7 +335,7 @@ export default function App() {
       setActiveTrade(d.trade);
       setTradeUpiInput('');
       await refreshMessages(activeTrade.id);
-      setStatusMsg('UPI ID saved!');
+      setStatusMsg('UPI ID updated!');
     } catch (err) {
       setStatusMsg(`UPI save failed: ${err.message}`);
     } finally {
@@ -296,11 +367,11 @@ export default function App() {
 
   const handleDownloadQr = async (trade) => {
     if (!trade?.payment_qr) return;
+    haptic('medium');
     const fileUrl = `${API_URL}/api/trades/${trade.id}/qr.jpg`;
     const fileName = `escrowx-trade-${trade.id}-qr.jpg`;
     const tg = window.Telegram?.WebApp;
 
-    // 1. Native Telegram Mini App downloadFile (Bot API 8.0+)
     if (tg && typeof tg.downloadFile === 'function') {
       try {
         tg.downloadFile({ url: fileUrl, file_name: fileName });
@@ -308,7 +379,6 @@ export default function App() {
       } catch (_e) {}
     }
 
-    // 2. Android Web Share API fallback (lets user save directly to Gallery / Photos / Files)
     try {
       const res = await fetch(trade.payment_qr);
       const blob = await res.blob();
@@ -319,7 +389,6 @@ export default function App() {
       }
     } catch (_e) {}
 
-    // 3. External browser fallback
     if (tg && typeof tg.openLink === 'function') {
       tg.openLink(fileUrl);
     } else {
@@ -329,6 +398,7 @@ export default function App() {
 
   const handleCreateOffer = async (e) => {
     e.preventDefault();
+    haptic('medium');
     setStatusMsg('');
     const chosen = SUPPORTED_COINS.find((c) => c.id === form.asset_choice) || SUPPORTED_COINS[0];
     try {
@@ -347,8 +417,8 @@ export default function App() {
           payment_qr: form.payment_qr || null,
         }),
       });
-      setForm({ ...form, amount: '', payment_method: '', price: '', terms: '', upi_id: '', payment_qr: null });
-      setStatusMsg('Offer published!');
+      setForm({ ...form, amount: '', payment_method: 'UPI / PhonePe', price: '', terms: '', upi_id: '', payment_qr: null });
+      setStatusMsg('Offer published to P2P orderbook!');
       setTab('offers');
     } catch (e) {
       setStatusMsg(`Error: ${e.message}`);
@@ -356,9 +426,10 @@ export default function App() {
   };
 
   const handleAcceptOffer = async (offerId) => {
+    haptic('medium');
     try {
       const d = await apiFetch(`/api/offers/${offerId}/accept`, { method: 'POST' });
-      setStatusMsg(`Trade #${d.trade.id} started!`);
+      setStatusMsg(`Order matched — Trade #${d.trade.id} opened!`);
       setTab('trades');
       openTradeRoom(d.trade);
     } catch (e) {
@@ -372,6 +443,7 @@ export default function App() {
   };
 
   const openTradeRoom = async (trade) => {
+    haptic('light');
     setActiveTrade(trade);
     setDisputeReason('');
     try {
@@ -388,6 +460,7 @@ export default function App() {
 
   const runTradeAction = async (action, body = null) => {
     if (!activeTrade || actionLoading) return;
+    haptic('heavy');
     setActionLoading(true);
     setStatusMsg('');
     try {
@@ -407,6 +480,7 @@ export default function App() {
   const sendMessage = async (e) => {
     e.preventDefault();
     if (!msgText.trim() || !activeTrade) return;
+    haptic('light');
     try {
       const d = await apiFetch(`/api/trades/${activeTrade.id}/messages`, {
         method: 'POST',
@@ -421,12 +495,13 @@ export default function App() {
 
   const openDispute = async () => {
     if (!disputeReason.trim() || !activeTrade) return;
+    haptic('heavy');
     try {
       await apiFetch(`/api/trades/${activeTrade.id}/dispute`, {
         method: 'POST',
         body: JSON.stringify({ reason: disputeReason }),
       });
-      setStatusMsg('Dispute submitted to arbiter.');
+      setStatusMsg('Dispute escalated to Admin Arbiter.');
       setDisputeReason('');
       openTradeRoom(activeTrade);
     } catch (e) {
@@ -444,9 +519,37 @@ export default function App() {
     }
   };
 
-  const card = { background: '#1e293b', borderRadius: 12, padding: 14, marginBottom: 12, border: '1px solid #334155' };
-  const input = { width: '100%', boxSizing: 'border-box', padding: '10px 12px', borderRadius: 8, border: '1px solid #475569', background: '#0f172a', color: '#f8fafc', marginBottom: 10, fontSize: 14 };
-  const btn = (bg = '#2563eb') => ({ background: bg, color: '#fff', border: 'none', borderRadius: 8, padding: '10px 12px', fontWeight: 600, cursor: 'pointer', fontSize: 13 });
+  // Shared Pro Exchange Styles
+  const card = {
+    background: THEME.surface,
+    borderRadius: 14,
+    padding: 15,
+    marginBottom: 12,
+    border: `1px solid ${THEME.border}`,
+  };
+  const input = {
+    width: '100%',
+    boxSizing: 'border-box',
+    padding: '11px 12px',
+    borderRadius: 10,
+    border: `1px solid ${THEME.border}`,
+    background: THEME.bg,
+    color: THEME.text,
+    marginBottom: 10,
+    fontSize: 14,
+    outline: 'none',
+  };
+  const btn = (bg = THEME.gold, color = THEME.goldDark) => ({
+    background: bg,
+    color,
+    border: 'none',
+    borderRadius: 10,
+    padding: '11px 14px',
+    fontWeight: 700,
+    cursor: 'pointer',
+    fontSize: 13,
+    letterSpacing: '0.2px',
+  });
 
   const isSeller = me && activeTrade && String(me.id) === String(activeTrade.seller_id);
   const isBuyer = me && activeTrade && String(me.id) === String(activeTrade.buyer_id);
@@ -455,430 +558,702 @@ export default function App() {
   const isTradeClosed = activeTrade && ['released', 'cancelled', 'refunded'].includes(activeTrade.status);
   const currentAsset = SUPPORTED_COINS.find((c) => c.id === selectedDepositAsset) || SUPPORTED_COINS[0];
 
+  const filteredOffers = offers.filter((o) =>
+    coinPillFilter === 'ALL' ? true : String(o.token).toUpperCase() === coinPillFilter
+  );
+
+  const tradeStep = !activeTrade
+    ? 1
+    : activeTrade.status === 'released'
+    ? 3
+    : myPaymentDone || counterpartyPaymentDone || activeTrade.status === 'paid'
+    ? 2
+    : 1;
+
   return (
-    <div style={{ maxWidth: 480, margin: '0 auto', padding: 14, paddingBottom: 40 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-        <div>
-          <h2 style={{ margin: 0, fontSize: 20 }}>EscrowX P2P</h2>
-          <div style={{ fontSize: 12, color: '#94a3b8' }}>
-            {me ? `@${me.username || me.first_name} (ID: ${me.id})` : 'Open inside Telegram to authenticate'}
+    <div style={{ minHeight: '100vh', background: THEME.bg, color: THEME.text, fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif' }}>
+      <div style={{ maxWidth: 480, margin: '0 auto', padding: '12px 14px 92px' }}>
+        {/* Top Exchange Header */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: 12, marginBottom: 12, borderBottom: `1px solid ${THEME.border}` }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div style={{ width: 34, height: 34, borderRadius: 10, background: `linear-gradient(135deg, ${THEME.gold}, #F0B90B)`, color: '#0B0E11', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 900, fontSize: 16 }}>
+              E
+            </div>
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <span style={{ fontWeight: 800, fontSize: 17, letterSpacing: '-0.3px' }}>EscrowX</span>
+                <span style={{ fontSize: 10, fontWeight: 800, background: 'rgba(252, 213, 53, 0.16)', color: THEME.gold, padding: '2px 6px', borderRadius: 4 }}>P2P PRO</span>
+              </div>
+              <div style={{ fontSize: 11, color: THEME.muted }}>
+                {me ? `@${me.username || me.first_name} • UID #${me.id}` : 'Connecting Telegram...'}
+              </div>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            {isAdmin && (
+              <button
+                onClick={() => switchTab('admin')}
+                style={{
+                  background: tab === 'admin' ? THEME.gold : 'rgba(252, 213, 53, 0.14)',
+                  color: tab === 'admin' ? THEME.goldDark : THEME.gold,
+                  border: `1px solid ${THEME.gold}`,
+                  fontSize: 11,
+                  fontWeight: 800,
+                  padding: '5px 10px',
+                  borderRadius: 999,
+                  cursor: 'pointer',
+                }}
+              >
+                ARBITER
+              </button>
+            )}
           </div>
         </div>
-        {isAdmin && <span style={{ background: '#7c3aed', fontSize: 11, padding: '4px 8px', borderRadius: 999 }}>ADMIN</span>}
-      </div>
 
-      {authError && (
-        <div style={{ ...card, borderColor: '#ef4444', color: '#fca5a5', fontSize: 13 }}>
-          Auth notice: {authError} — Make sure you launch this Mini App from @EscrowX247_bot in Telegram.
-        </div>
-      )}
-
-      {statusMsg && (
-        <div style={{ ...card, borderColor: '#38bdf8', color: '#bae6fd', fontSize: 13 }}>{statusMsg}</div>
-      )}
-
-      <div style={{ display: 'flex', gap: 5, marginBottom: 14 }}>
-        <button style={{ ...btn(tab === 'offers' ? '#2563eb' : '#1e293b'), flex: 1 }} onClick={() => { setActiveTrade(null); setTab('offers'); }}>Offers</button>
-        <button style={{ ...btn(tab === 'create' ? '#2563eb' : '#1e293b'), flex: 1 }} onClick={() => { setActiveTrade(null); setTab('create'); }}>+ Post</button>
-        <button style={{ ...btn(tab === 'trades' ? '#2563eb' : '#1e293b'), flex: 1 }} onClick={() => { setActiveTrade(null); setTab('trades'); }}>Trades</button>
-        <button style={{ ...btn(tab === 'wallet' ? '#2563eb' : '#1e293b'), flex: 1 }} onClick={() => { setActiveTrade(null); setTab('wallet'); }}>Wallet</button>
-        {isAdmin && (
-          <button style={{ ...btn(tab === 'admin' ? '#7c3aed' : '#1e293b'), flex: 1 }} onClick={() => { setActiveTrade(null); setTab('admin'); }}>Admin</button>
+        {authError && (
+          <div style={{ ...card, borderColor: THEME.red, background: THEME.redSoft, color: '#FCA5A5', fontSize: 13 }}>
+            Auth notice: {authError} — Launch via @EscrowX247_bot in Telegram.
+          </div>
         )}
-      </div>
 
-      {/* WALLET TAB */}
-      {tab === 'wallet' && (
-        <div>
-          <div style={card}>
-            <h3 style={{ marginTop: 0, marginBottom: 10 }}>My Account Wallet</h3>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
-              <div style={{ background: '#0f172a', padding: 10, borderRadius: 8, textAlign: 'center' }}>
-                <div style={{ fontSize: 11, color: '#94a3b8' }}>USDT</div>
-                <div style={{ fontWeight: 700, fontSize: 15, color: '#4ade80' }}>{Number(wallet?.usdt_balance || 0)}</div>
-              </div>
-              <div style={{ background: '#0f172a', padding: 10, borderRadius: 8, textAlign: 'center' }}>
-                <div style={{ fontSize: 11, color: '#94a3b8' }}>SOL</div>
-                <div style={{ fontWeight: 700, fontSize: 15, color: '#38bdf8' }}>{Number(wallet?.sol_balance || 0)}</div>
-              </div>
-              <div style={{ background: '#0f172a', padding: 10, borderRadius: 8, textAlign: 'center' }}>
-                <div style={{ fontSize: 11, color: '#94a3b8' }}>BTC</div>
-                <div style={{ fontWeight: 700, fontSize: 15, color: '#fbbf24' }}>{Number(wallet?.btc_balance || 0)}</div>
-              </div>
-            </div>
+        {statusMsg && (
+          <div style={{ ...card, borderColor: THEME.gold, background: 'rgba(252, 213, 53, 0.1)', color: THEME.gold, fontSize: 13, fontWeight: 600 }}>
+            {statusMsg}
           </div>
+        )}
 
-          <div style={card}>
-            <h3 style={{ marginTop: 0, marginBottom: 6 }}>Deposit Crypto</h3>
-            <div style={{ fontSize: 12, color: '#fca5a5', background: '#450a0a', border: '1px solid #991b1b', padding: 8, borderRadius: 8, marginBottom: 12 }}>
-              ⚠️ Only <b>USDT (TRC20)</b>, <b>USDT (ERC20)</b>, <b>SOL</b>, and <b>BTC</b> are supported. Any other coins or networks transferred will be permanently lost.
+        {/* ================= OFFERS TAB (BINANCE P2P ORDERBOOK) ================= */}
+        {tab === 'offers' && (
+          <div>
+            {/* Coin Filter Pills */}
+            <div style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
+              {['ALL', 'USDT', 'SOL', 'BTC'].map((sym) => {
+                const active = coinPillFilter === sym;
+                return (
+                  <button
+                    key={sym}
+                    onClick={() => { haptic('light'); setCoinPillFilter(sym); }}
+                    style={{
+                      flex: 1,
+                      padding: '8px 0',
+                      borderRadius: 8,
+                      border: `1px solid ${active ? THEME.gold : THEME.border}`,
+                      background: active ? 'rgba(252, 213, 53, 0.14)' : THEME.surface,
+                      color: active ? THEME.gold : THEME.muted,
+                      fontWeight: 700,
+                      fontSize: 12,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {sym}
+                  </button>
+                );
+              })}
             </div>
 
-            <label style={{ fontSize: 12, color: '#94a3b8', display: 'block', marginBottom: 4 }}>Select Supported Coin & Network</label>
-            <select style={input} value={selectedDepositAsset} onChange={(e) => { setSelectedDepositAsset(e.target.value); setCopiedAddr(false); }}>
+            {/* Network & Payment Type Filters */}
+            <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+              <select style={{ ...input, marginBottom: 0, fontSize: 12, padding: '9px 10px' }} value={chainFilter} onChange={(e) => setChainFilter(e.target.value)}>
+                <option value="">All Networks</option>
+                <option value="tron">TRON (TRC20)</option>
+                <option value="evm">Ethereum (ERC20)</option>
+                <option value="solana">Solana</option>
+                <option value="bitcoin">Bitcoin</option>
+              </select>
+              <select style={{ ...input, marginBottom: 0, fontSize: 12, padding: '9px 10px' }} value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
+                <option value="">All Payment Types</option>
+                <option value="fiat">Fiat (UPI / Bank)</option>
+                <option value="giftcard">Gift Card</option>
+                <option value="crypto">Crypto</option>
+              </select>
+            </div>
+
+            {loading && <p style={{ color: THEME.muted, textAlign: 'center', fontSize: 13 }}>Loading live orderbook...</p>}
+            {!loading && filteredOffers.length === 0 && (
+              <div style={{ ...card, textAlign: 'center', padding: 26 }}>
+                <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 6 }}>No Open Offers</div>
+                <div style={{ fontSize: 12, color: THEME.muted, marginBottom: 14 }}>Be the first merchant to post a P2P listing.</div>
+                <button style={btn(THEME.gold, THEME.goldDark)} onClick={() => switchTab('create')}>+ Post New Offer</button>
+              </div>
+            )}
+
+            {filteredOffers.map((o) => {
+              const ownOffer = me && String(o.seller_id) === String(me.id);
+              const amt = Number(o.amount);
+              const totalPrice = Number(o.price);
+              const unitRate = amt > 0 ? (totalPrice / amt).toFixed(2) : totalPrice;
+              const sellerName = o.seller_username || 'merchant';
+
+              return (
+                <div key={o.id} style={card}>
+                  {/* Merchant Row */}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <div style={{ width: 26, height: 26, borderRadius: '50%', background: THEME.surfaceAlt, border: `1px solid ${THEME.border}`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 800, color: THEME.gold }}>
+                        {sellerName[0].toUpperCase()}
+                      </div>
+                      <div>
+                        <div style={{ fontSize: 13, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 5 }}>
+                          @{sellerName}
+                          <span style={{ width: 6, height: 6, borderRadius: '50%', background: THEME.green, display: 'inline-block' }} />
+                        </div>
+                      </div>
+                    </div>
+                    <span style={{ fontSize: 11, fontWeight: 700, color: THEME.muted, background: THEME.surfaceAlt, padding: '3px 8px', borderRadius: 6, textTransform: 'uppercase' }}>
+                      {o.chain} · {o.token}
+                    </span>
+                  </div>
+
+                  {/* Rate & Quantity Row */}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: 10 }}>
+                    <div>
+                      <div style={{ fontSize: 11, color: THEME.muted }}>Total Price</div>
+                      <div style={{ fontSize: 21, fontWeight: 800, color: THEME.text, lineHeight: 1.1 }}>
+                        <span style={{ fontSize: 13, color: THEME.muted, marginRight: 3 }}>{o.price_currency}</span>
+                        {totalPrice.toLocaleString()}
+                      </div>
+                      <div style={{ fontSize: 11, color: THEME.muted, marginTop: 3 }}>
+                        Rate: {unitRate} {o.price_currency}/{o.token} • Qty: <b style={{ color: THEME.text }}>{amt} {o.token}</b>
+                      </div>
+                    </div>
+
+                    {ownOffer ? (
+                      <span style={{ fontSize: 11, fontWeight: 700, color: THEME.gold, background: 'rgba(252, 213, 53, 0.12)', padding: '8px 12px', borderRadius: 8 }}>
+                        Your Ad
+                      </span>
+                    ) : (
+                      <button
+                        style={{ ...btn(THEME.green, '#0B0E11'), padding: '10px 20px', fontSize: 14 }}
+                        onClick={() => handleAcceptOffer(o.id)}
+                      >
+                        Buy {o.token}
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Payment Badges */}
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, paddingTop: 8, borderTop: `1px solid ${THEME.border}`, alignItems: 'center' }}>
+                    <span style={{ fontSize: 11, fontWeight: 600, color: THEME.gold, borderLeft: `3px solid ${THEME.gold}`, paddingLeft: 6 }}>
+                      {o.payment_method}
+                    </span>
+                    {o.upi_id && (
+                      <span style={{ fontSize: 10, background: THEME.surfaceAlt, color: THEME.muted, padding: '2px 7px', borderRadius: 4 }}>
+                        UPI Ready
+                      </span>
+                    )}
+                    {o.has_qr && (
+                      <span style={{ fontSize: 10, background: THEME.surfaceAlt, color: THEME.muted, padding: '2px 7px', borderRadius: 4 }}>
+                        QR Ready
+                      </span>
+                    )}
+                    {o.terms && (
+                      <span style={{ fontSize: 11, color: THEME.muted, marginLeft: 'auto' }}>{o.terms}</span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* ================= CREATE OFFER TAB ================= */}
+        {tab === 'create' && (
+          <form style={card} onSubmit={handleCreateOffer}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <h3 style={{ margin: 0, fontSize: 16 }}>Post P2P Sell Ad</h3>
+              <span style={{ fontSize: 11, color: THEME.gold, fontWeight: 700 }}>ESCROW PROTECTED</span>
+            </div>
+
+            <label style={{ fontSize: 11, color: THEME.muted, display: 'block', marginBottom: 4 }}>Asset & Network</label>
+            <select style={input} value={form.asset_choice} onChange={(e) => setForm({ ...form, asset_choice: e.target.value })}>
               <option value="USDT_TRC20">USDT — TRON (TRC20)</option>
               <option value="USDT_ERC20">USDT — Ethereum (ERC20)</option>
               <option value="SOL">SOL — Solana</option>
               <option value="BTC">BTC — Bitcoin</option>
             </select>
 
-            <div style={{ background: '#0f172a', padding: 12, borderRadius: 10, border: '1px solid #334155', marginBottom: 12 }}>
-              <div style={{ fontSize: 12, color: '#38bdf8', fontWeight: 600, marginBottom: 6 }}>
-                {currentAsset.coin} ({currentAsset.network}) Deposit Address:
+            <div style={{ display: 'flex', gap: 8 }}>
+              <div style={{ flex: 1 }}>
+                <label style={{ fontSize: 11, color: THEME.muted, display: 'block', marginBottom: 4 }}>Crypto Quantity</label>
+                <input style={input} type="number" step="any" placeholder="e.g. 50" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} required />
               </div>
-              <div style={{ wordBreak: 'break-all', fontFamily: 'monospace', fontSize: 13, background: '#1e293b', padding: 10, borderRadius: 8, marginBottom: 8, userSelect: 'all' }}>
-                {currentAsset.address}
+              <div style={{ flex: 1 }}>
+                <label style={{ fontSize: 11, color: THEME.muted, display: 'block', marginBottom: 4 }}>Total Fiat Price</label>
+                <div style={{ display: 'flex', gap: 4 }}>
+                  <input style={input} type="number" step="any" placeholder="e.g. 4500" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} required />
+                  <input style={{ ...input, width: 64, textAlign: 'center', fontWeight: 700 }} value={form.price_currency} onChange={(e) => setForm({ ...form, price_currency: e.target.value })} required />
+                </div>
               </div>
-              <button type="button" style={{ ...btn('#2563eb'), width: '100%' }} onClick={() => handleCopyAddress(currentAsset.address)}>
-                {copiedAddr ? '✅ Address Copied!' : `📋 Copy ${currentAsset.coin} Address`}
+            </div>
+
+            <label style={{ fontSize: 11, color: THEME.muted, display: 'block', marginBottom: 4 }}>Payment Method</label>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <select style={{ ...input, width: 120 }} value={form.payment_type} onChange={(e) => setForm({ ...form, payment_type: e.target.value })}>
+                <option value="fiat">Fiat</option>
+                <option value="giftcard">Gift Card</option>
+                <option value="crypto">Crypto</option>
+              </select>
+              <input style={input} placeholder="e.g. UPI, PhonePe, IMPS" value={form.payment_method} onChange={(e) => setForm({ ...form, payment_method: e.target.value })} required />
+            </div>
+
+            <label style={{ fontSize: 11, color: THEME.muted, display: 'block', marginBottom: 4 }}>Your UPI ID (Buyers can copy with 1 tap)</label>
+            <input style={input} placeholder="e.g. akshay@okaxis" value={form.upi_id} onChange={(e) => setForm({ ...form, upi_id: e.target.value })} />
+
+            <label style={{ display: 'block', background: THEME.bg, border: `1px dashed ${THEME.gold}`, borderRadius: 10, padding: 11, textAlign: 'center', marginBottom: 10, cursor: 'pointer', fontSize: 12, fontWeight: 600, color: THEME.gold }}>
+              {form.payment_qr ? '✅ INR Receiving QR Attached (Tap to change)' : '📷 Upload INR Receiving QR Code (Optional)'}
+              <input type="file" accept="image/*" onChange={handleFormQrSelect} style={{ display: 'none' }} />
+            </label>
+            {form.payment_qr && (
+              <div style={{ textAlign: 'center', marginBottom: 10 }}>
+                <img src={form.payment_qr} alt="QR Preview" style={{ maxWidth: 150, borderRadius: 8, border: `1px solid ${THEME.border}` }} />
+              </div>
+            )}
+
+            <input style={input} placeholder="Trade Terms (optional, e.g. Fast release)" value={form.terms} onChange={(e) => setForm({ ...form, terms: e.target.value })} />
+            <button style={{ ...btn(THEME.gold, THEME.goldDark), width: '100%', fontSize: 14 }} type="submit">
+              Publish P2P Offer
+            </button>
+          </form>
+        )}
+
+        {/* ================= TRADES LIST TAB ================= */}
+        {tab === 'trades' && !activeTrade && (
+          <div>
+            <div style={{ fontSize: 13, fontWeight: 700, color: THEME.muted, marginBottom: 10 }}>MY P2P ORDERS</div>
+            {loading && <p style={{ color: THEME.muted, fontSize: 13 }}>Loading orders...</p>}
+            {!loading && trades.length === 0 && (
+              <div style={{ ...card, textAlign: 'center', padding: 24, color: THEME.muted }}>
+                No active trades yet. Accept an offer from the Orderbook to start trading.
+              </div>
+            )}
+            {trades.map((t) => {
+              const amSeller = String(me?.id) === String(t.seller_id);
+              const badgeColor = t.status === 'released' ? THEME.green : t.status === 'disputed' ? THEME.red : THEME.gold;
+              return (
+                <div key={t.id} style={card} onClick={() => openTradeRoom(t)}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <CoinBadge coin={t.token} size={26} />
+                      <div>
+                        <div style={{ fontWeight: 800, fontSize: 15 }}>
+                          <span style={{ color: amSeller ? THEME.red : THEME.green, marginRight: 5 }}>
+                            {amSeller ? 'SELL' : 'BUY'}
+                          </span>
+                          {Number(t.amount)} {t.token}
+                        </div>
+                        <div style={{ fontSize: 11, color: THEME.muted }}>Order #{t.id} • {t.chain.toUpperCase()}</div>
+                      </div>
+                    </div>
+                    <span style={{ fontSize: 11, fontWeight: 800, color: badgeColor, background: THEME.bg, padding: '4px 8px', borderRadius: 6, textTransform: 'uppercase' }}>
+                      {t.status}
+                    </span>
+                  </div>
+                  <button style={{ ...btn(THEME.surfaceAlt, THEME.text), width: '100%', border: `1px solid ${THEME.border}` }}>
+                    Open Trade Room →
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* ================= ACTIVE TRADE ROOM ================= */}
+        {tab === 'trades' && activeTrade && (
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 10 }}>
+              <button style={{ ...btn(THEME.surface, THEME.text), border: `1px solid ${THEME.border}`, padding: '8px 12px' }} onClick={() => { setActiveTrade(null); loadTrades(); }}>
+                ← Orders
+              </button>
+              <button style={{ ...btn(THEME.surface, THEME.gold), border: `1px solid ${THEME.border}`, padding: '8px 12px' }} onClick={() => openTradeRoom(activeTrade)}>
+                ↻ Refresh
               </button>
             </div>
 
-            <form onSubmit={handleDepositSubmit}>
-              <div style={{ fontSize: 12, color: '#94a3b8', marginBottom: 6 }}>Already sent crypto? Submit transaction hash to credit wallet:</div>
-              <input style={input} type="number" step="any" placeholder={`Amount (${currentAsset.coin})`} value={depositAmount} onChange={(e) => setDepositAmount(e.target.value)} required />
-              <input style={input} placeholder="Transaction Hash / TXID" value={depositTxHash} onChange={(e) => setDepositTxHash(e.target.value)} required />
-              <button style={{ ...btn('#16a34a'), width: '100%' }} type="submit">Submit Deposit Proof</button>
-            </form>
-          </div>
-
-          {deposits.length > 0 && (
             <div style={card}>
-              <h4 style={{ marginTop: 0 }}>Recent Deposits</h4>
-              {deposits.map((dp) => (
-                <div key={dp.id} style={{ borderBottom: '1px solid #334155', paddingBottom: 8, marginBottom: 8, fontSize: 12 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <strong>{Number(dp.amount)} {dp.coin} ({dp.network})</strong>
-                    <span style={{ color: dp.status === 'credited' ? '#4ade80' : '#fbbf24', textTransform: 'uppercase' }}>{dp.status}</span>
+              {/* Order Header */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <CoinBadge coin={activeTrade.token} size={30} />
+                  <div>
+                    <div style={{ fontWeight: 800, fontSize: 16 }}>
+                      {isSeller ? 'Sell' : 'Buy'} {Number(activeTrade.amount)} {activeTrade.token}
+                    </div>
+                    <div style={{ fontSize: 11, color: THEME.muted }}>
+                      Order #{activeTrade.id} • {activeTrade.chain.toUpperCase()}
+                    </div>
                   </div>
-                  <div style={{ color: '#94a3b8', wordBreak: 'break-all' }}>TX: {dp.tx_hash}</div>
                 </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
+                <span style={{ background: THEME.bg, border: `1px solid ${THEME.border}`, padding: '4px 10px', borderRadius: 999, fontSize: 11, fontWeight: 800, color: activeTrade.status === 'released' ? THEME.green : activeTrade.status === 'disputed' ? THEME.red : THEME.gold }}>
+                  {activeTrade.status.toUpperCase()}
+                </span>
+              </div>
 
-      {/* OFFERS TAB */}
-      {tab === 'offers' && (
-        <div>
-          <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
-            <select style={input} value={chainFilter} onChange={(e) => setChainFilter(e.target.value)}>
-              <option value="">All Networks</option>
-              <option value="tron">TRON (USDT TRC20)</option>
-              <option value="evm">Ethereum (USDT ERC20)</option>
-              <option value="solana">Solana (SOL)</option>
-              <option value="bitcoin">Bitcoin (BTC)</option>
-            </select>
-            <select style={input} value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
-              <option value="">All Types</option>
-              <option value="fiat">Fiat</option>
-              <option value="giftcard">Gift Card</option>
-              <option value="crypto">Crypto</option>
-            </select>
-          </div>
+              {/* 3-Step Visual Stepper */}
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: THEME.bg, padding: '10px 12px', borderRadius: 10, marginBottom: 12, border: `1px solid ${THEME.border}` }}>
+                {[
+                  { n: 1, label: 'Matched' },
+                  { n: 2, label: 'Confirming' },
+                  { n: 3, label: 'Released' },
+                ].map((s, idx) => {
+                  const done = tradeStep >= s.n;
+                  return (
+                    <React.Fragment key={s.n}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <span style={{ width: 18, height: 18, borderRadius: '50%', background: done ? THEME.gold : THEME.surfaceAlt, color: done ? '#0B0E11' : THEME.muted, fontSize: 11, fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+                          {s.n}
+                        </span>
+                        <span style={{ fontSize: 11, fontWeight: done ? 700 : 500, color: done ? THEME.text : THEME.muted }}>{s.label}</span>
+                      </div>
+                      {idx < 2 && <div style={{ flex: 1, height: 1, background: tradeStep > s.n ? THEME.gold : THEME.border, margin: '0 6px' }} />}
+                    </React.Fragment>
+                  );
+                })}
+              </div>
 
-          {loading && <p style={{ color: '#94a3b8' }}>Loading offers...</p>}
-          {!loading && offers.length === 0 && <div style={card}>No open offers yet. Tap <b>+ Post</b> to create one.</div>}
+              {/* Dual-Party Confirmation Status Pills */}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 12 }}>
+                <div style={{ background: THEME.bg, padding: 9, borderRadius: 10, fontSize: 12, textAlign: 'center', border: `1px solid ${activeTrade.buyer_payment_done ? THEME.green : THEME.border}` }}>
+                  <div style={{ fontSize: 10, color: THEME.muted, marginBottom: 2 }}>BUYER CONFIRMATION</div>
+                  <div style={{ fontWeight: 700, color: activeTrade.buyer_payment_done ? THEME.green : THEME.gold }}>
+                    {activeTrade.buyer_payment_done ? '✓ Payment Done' : '● Waiting'}
+                  </div>
+                </div>
+                <div style={{ background: THEME.bg, padding: 9, borderRadius: 10, fontSize: 12, textAlign: 'center', border: `1px solid ${activeTrade.seller_payment_done ? THEME.green : THEME.border}` }}>
+                  <div style={{ fontSize: 10, color: THEME.muted, marginBottom: 2 }}>SELLER CONFIRMATION</div>
+                  <div style={{ fontWeight: 700, color: activeTrade.seller_payment_done ? THEME.green : THEME.gold }}>
+                    {activeTrade.seller_payment_done ? '✓ Payment Done' : '● Waiting'}
+                  </div>
+                </div>
+              </div>
 
-          {offers.map((o) => {
-            const ownOffer = me && String(o.seller_id) === String(me.id);
-            return (
-              <div key={o.id} style={card}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
-                  <strong>{Number(o.amount)} {o.token}</strong>
-                  <span style={{ fontSize: 12, color: '#38bdf8', textTransform: 'uppercase' }}>{o.chain} · {o.payment_type}</span>
+              {/* INR Payment Details: Copyable UPI ID + QR Code */}
+              <div style={{ background: THEME.bg, border: `1px solid ${THEME.border}`, borderRadius: 12, padding: 12, marginBottom: 12, textAlign: 'center' }}>
+                <div style={{ fontSize: 11, fontWeight: 800, color: THEME.gold, letterSpacing: '0.4px', marginBottom: 8, textTransform: 'uppercase' }}>
+                  {isSeller ? 'Your INR Receiving Details' : 'Seller INR Payment Details'}
                 </div>
-                <div style={{ fontSize: 14, marginBottom: 4 }}>
-                  Price: <b>{Number(o.price)} {o.price_currency}</b> via {o.payment_method} {o.has_qr ? '• QR Attached' : ''}
-                </div>
-                <div style={{ fontSize: 12, color: '#94a3b8', marginBottom: 8 }}>
-                  Seller: @{o.seller_username || 'trader'} {o.terms ? `• ${o.terms}` : ''}
-                </div>
-                {ownOffer ? (
-                  <div style={{ fontSize: 12, color: '#94a3b8', textAlign: 'center', padding: 6, background: '#0f172a', borderRadius: 8 }}>
-                    Your Offer (Waiting for buyer)
+
+                {activeTrade.upi_id ? (
+                  <div style={{ background: THEME.surface, border: `1px solid ${THEME.border}`, borderRadius: 10, padding: '9px 10px', marginBottom: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                    <div style={{ textAlign: 'left', overflow: 'hidden' }}>
+                      <div style={{ fontSize: 10, color: THEME.muted }}>UPI ID</div>
+                      <div style={{ fontFamily: 'monospace', fontSize: 13, fontWeight: 700, color: THEME.text, wordBreak: 'break-all', userSelect: 'all' }}>
+                        {activeTrade.upi_id}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyUpi(activeTrade.upi_id)}
+                      style={{ ...btn(THEME.gold, THEME.goldDark), padding: '7px 12px', fontSize: 12, whiteSpace: 'nowrap' }}
+                    >
+                      {copiedUpi ? '✓ Copied' : 'Copy UPI'}
+                    </button>
                   </div>
                 ) : (
-                  <button style={{ ...btn('#16a34a'), width: '100%' }} onClick={() => handleAcceptOffer(o.id)}>
-                    Buy / Accept Offer
-                  </button>
+                  <div style={{ fontSize: 12, color: THEME.muted, marginBottom: 8 }}>
+                    {isSeller ? 'Add your UPI ID below so the buyer can pay easily:' : 'Seller has not added a UPI ID yet.'}
+                  </div>
+                )}
+
+                {isSeller && !isTradeClosed && (
+                  <form onSubmit={handleSaveTradeUpi} style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
+                    <input
+                      style={{ ...input, marginBottom: 0, fontSize: 13, padding: '8px 10px', background: THEME.surface }}
+                      placeholder={activeTrade.upi_id ? 'Update UPI ID...' : 'Enter UPI ID (e.g. name@upi)'}
+                      value={tradeUpiInput}
+                      onChange={(e) => setTradeUpiInput(e.target.value)}
+                    />
+                    <button type="submit" disabled={upiSaving} style={{ ...btn(THEME.surfaceAlt, THEME.gold), border: `1px solid ${THEME.border}`, whiteSpace: 'nowrap', padding: '8px 12px' }}>
+                      {upiSaving ? '...' : 'Save'}
+                    </button>
+                  </form>
+                )}
+
+                {activeTrade.payment_qr ? (
+                  <div>
+                    <img
+                      src={activeTrade.payment_qr}
+                      alt="INR Payment QR"
+                      style={{ maxWidth: 200, width: '100%', borderRadius: 10, background: '#fff', padding: 6, marginBottom: 8 }}
+                    />
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadQr(activeTrade)}
+                        style={{ ...btn(THEME.surfaceAlt, THEME.text), border: `1px solid ${THEME.border}`, fontSize: 12, padding: '8px 14px' }}
+                      >
+                        📥 Save / Download QR
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div style={{ fontSize: 12, color: THEME.muted, marginBottom: isSeller ? 8 : 0 }}>
+                    {isSeller ? 'No QR uploaded yet.' : 'Seller has not uploaded a QR image.'}
+                  </div>
+                )}
+
+                {isSeller && !isTradeClosed && (
+                  <label style={{ display: 'inline-block', marginTop: 8, background: THEME.surfaceAlt, border: `1px solid ${THEME.gold}`, color: THEME.gold, padding: '8px 14px', borderRadius: 8, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>
+                    {qrUploading ? 'Uploading QR...' : (activeTrade.payment_qr ? '🔄 Replace QR Code' : '📷 Upload INR QR Code')}
+                    <input type="file" accept="image/*" onChange={handleTradeQrUpload} disabled={qrUploading} style={{ display: 'none' }} />
+                  </label>
                 )}
               </div>
+
+              {/* Dual-Party "Payment Done" & "Payment Not Received" Buttons */}
+              {!isTradeClosed && (
+                <div style={{ marginBottom: 12 }}>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button
+                      style={{ ...btn(THEME.green, '#0B0E11'), flex: 1, opacity: myPaymentDone ? 0.65 : 1 }}
+                      disabled={actionLoading || myPaymentDone}
+                      onClick={() => runTradeAction('payment-done')}
+                    >
+                      {myPaymentDone ? '✓ Payment Done' : 'Payment Done'}
+                    </button>
+
+                    <button
+                      style={{ ...btn(THEME.red, '#fff'), flex: 1 }}
+                      disabled={actionLoading}
+                      onClick={() => runTradeAction('payment-not-received')}
+                    >
+                      Payment Not Received
+                    </button>
+                  </div>
+
+                  {myPaymentDone && !counterpartyPaymentDone && (
+                    <div style={{ fontSize: 12, color: THEME.gold, background: THEME.bg, border: `1px solid ${THEME.border}`, padding: 8, borderRadius: 8, marginTop: 8, textAlign: 'center' }}>
+                      You confirmed <b>Payment Done</b>. Waiting for {isSeller ? 'Buyer' : 'Seller'}...
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {activeTrade.status === 'released' && (
+                <div style={{ fontSize: 13, color: THEME.green, background: THEME.greenSoft, border: `1px solid ${THEME.green}`, padding: 10, borderRadius: 10, marginBottom: 12, textAlign: 'center', fontWeight: 700 }}>
+                  ✓ Both Parties Confirmed — Trade Completed!
+                </div>
+              )}
+
+              {activeTrade.status === 'disputed' && (
+                <div style={{ fontSize: 13, color: '#FCA5A5', background: THEME.redSoft, border: `1px solid ${THEME.red}`, padding: 10, borderRadius: 10, marginBottom: 12, textAlign: 'center', fontWeight: 600 }}>
+                  🚨 Disputed (Payment Not Received). Admin Arbiter notified.
+                </div>
+              )}
+
+              {/* Bubble Trade Chat */}
+              <div style={{ fontSize: 11, fontWeight: 700, color: THEME.muted, marginBottom: 6 }}>TRADE CHAT</div>
+              <div style={{ maxHeight: 220, overflowY: 'auto', background: THEME.bg, padding: 10, borderRadius: 10, marginBottom: 8, border: `1px solid ${THEME.border}` }}>
+                {messages.length === 0 && <div style={{ color: THEME.muted, fontSize: 12, textAlign: 'center', padding: 12 }}>Send a message to your counterparty...</div>}
+                {messages.map((m) => {
+                  const mine = String(m.sender_id) === String(me?.id);
+                  return (
+                    <div key={m.id} style={{ display: 'flex', flexDirection: 'column', alignItems: mine ? 'flex-end' : 'flex-start', marginBottom: 8 }}>
+                      <span style={{ fontSize: 10, color: THEME.muted, marginBottom: 2 }}>
+                        {mine ? 'You' : `UID #${m.sender_id}`}
+                      </span>
+                      <div
+                        style={{
+                          maxWidth: '82%',
+                          padding: '8px 11px',
+                          borderRadius: mine ? '12px 12px 2px 12px' : '12px 12px 12px 2px',
+                          background: mine ? 'rgba(252, 213, 53, 0.16)' : THEME.surfaceAlt,
+                          border: `1px solid ${mine ? 'rgba(252, 213, 53, 0.35)' : THEME.border}`,
+                          color: THEME.text,
+                          fontSize: 13,
+                        }}
+                      >
+                        {m.body}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              <form onSubmit={sendMessage} style={{ display: 'flex', gap: 6 }}>
+                <input style={{ ...input, marginBottom: 0 }} placeholder="Write a message..." value={msgText} onChange={(e) => setMsgText(e.target.value)} />
+                <button style={btn(THEME.gold, THEME.goldDark)} type="submit">Send</button>
+              </form>
+            </div>
+
+            {!isTradeClosed && (
+              <div style={card}>
+                <div style={{ fontSize: 12, fontWeight: 700, color: THEME.red, marginBottom: 8 }}>ESCALATE CUSTOM DISPUTE</div>
+                <input style={input} placeholder="Describe the issue for Arbiter..." value={disputeReason} onChange={(e) => setDisputeReason(e.target.value)} />
+                <button style={{ ...btn(THEME.red, '#fff'), width: '100%' }} onClick={openDispute}>Submit Dispute</button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ================= WALLET TAB ================= */}
+        {tab === 'wallet' && (
+          <div>
+            {/* Exchange Portfolio Hero Card */}
+            <div style={{ background: `linear-gradient(135deg, #1E2329 0%, #14171C 100%)`, borderRadius: 16, padding: 16, marginBottom: 12, border: `1px solid ${THEME.border}` }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                <span style={{ fontSize: 12, fontWeight: 700, color: THEME.muted }}>ESCROWX FUNDING WALLET</span>
+                <span style={{ fontSize: 11, color: THEME.green, fontWeight: 700 }}>● ACTIVE</span>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
+                <div style={{ background: THEME.bg, padding: 10, borderRadius: 10, border: `1px solid ${THEME.border}` }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginBottom: 4 }}>
+                    <CoinBadge coin="USDT" size={18} />
+                    <span style={{ fontSize: 11, fontWeight: 700, color: THEME.muted }}>USDT</span>
+                  </div>
+                  <div style={{ fontWeight: 800, fontSize: 16, color: THEME.text }}>{Number(wallet?.usdt_balance || 0)}</div>
+                </div>
+                <div style={{ background: THEME.bg, padding: 10, borderRadius: 10, border: `1px solid ${THEME.border}` }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginBottom: 4 }}>
+                    <CoinBadge coin="SOL" size={18} />
+                    <span style={{ fontSize: 11, fontWeight: 700, color: THEME.muted }}>SOL</span>
+                  </div>
+                  <div style={{ fontWeight: 800, fontSize: 16, color: THEME.text }}>{Number(wallet?.sol_balance || 0)}</div>
+                </div>
+                <div style={{ background: THEME.bg, padding: 10, borderRadius: 10, border: `1px solid ${THEME.border}` }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginBottom: 4 }}>
+                    <CoinBadge coin="BTC" size={18} />
+                    <span style={{ fontSize: 11, fontWeight: 700, color: THEME.muted }}>BTC</span>
+                  </div>
+                  <div style={{ fontWeight: 800, fontSize: 16, color: THEME.text }}>{Number(wallet?.btc_balance || 0)}</div>
+                </div>
+              </div>
+            </div>
+
+            {/* Deposit Card */}
+            <div style={card}>
+              <h3 style={{ marginTop: 0, marginBottom: 8, fontSize: 16 }}>Deposit Crypto</h3>
+              <div style={{ fontSize: 11, color: '#FCA5A5', background: THEME.redSoft, border: `1px solid ${THEME.red}`, padding: 9, borderRadius: 8, marginBottom: 12, lineHeight: 1.4 }}>
+                ⚠️ Only <b>USDT (TRC20)</b>, <b>USDT (ERC20)</b>, <b>SOL</b>, and <b>BTC</b> are supported. Any other coin or network transferred will be permanently lost.
+              </div>
+
+              <label style={{ fontSize: 11, color: THEME.muted, display: 'block', marginBottom: 4 }}>Select Coin & Network</label>
+              <select style={input} value={selectedDepositAsset} onChange={(e) => { setSelectedDepositAsset(e.target.value); setCopiedAddr(false); }}>
+                <option value="USDT_TRC20">USDT — TRON (TRC20)</option>
+                <option value="USDT_ERC20">USDT — Ethereum (ERC20)</option>
+                <option value="SOL">SOL — Solana</option>
+                <option value="BTC">BTC — Bitcoin</option>
+              </select>
+
+              <div style={{ background: THEME.bg, padding: 12, borderRadius: 10, border: `1px solid ${THEME.border}`, marginBottom: 12 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: THEME.gold, fontWeight: 700, marginBottom: 8 }}>
+                  <CoinBadge coin={currentAsset.coin} size={20} />
+                  <span>{currentAsset.coin} ({currentAsset.network}) Address</span>
+                </div>
+                <div style={{ wordBreak: 'break-all', fontFamily: 'monospace', fontSize: 13, background: THEME.surface, padding: 10, borderRadius: 8, border: `1px solid ${THEME.border}`, marginBottom: 10, userSelect: 'all', color: THEME.text }}>
+                  {currentAsset.address}
+                </div>
+                <button type="button" style={{ ...btn(THEME.gold, THEME.goldDark), width: '100%' }} onClick={() => handleCopyAddress(currentAsset.address)}>
+                  {copiedAddr ? '✓ Address Copied' : `Copy ${currentAsset.coin} Address`}
+                </button>
+              </div>
+
+              <form onSubmit={handleDepositSubmit}>
+                <div style={{ fontSize: 12, color: THEME.muted, marginBottom: 6 }}>Submit TXID after sending crypto to credit your balance:</div>
+                <input style={input} type="number" step="any" placeholder={`Amount (${currentAsset.coin})`} value={depositAmount} onChange={(e) => setDepositAmount(e.target.value)} required />
+                <input style={input} placeholder="Transaction Hash / TXID" value={depositTxHash} onChange={(e) => setDepositTxHash(e.target.value)} required />
+                <button style={{ ...btn(THEME.green, '#0B0E11'), width: '100%' }} type="submit">Submit Deposit Proof</button>
+              </form>
+            </div>
+
+            {deposits.length > 0 && (
+              <div style={card}>
+                <div style={{ fontSize: 12, fontWeight: 800, color: THEME.muted, marginBottom: 10 }}>DEPOSIT HISTORY</div>
+                {deposits.map((dp) => (
+                  <div key={dp.id} style={{ borderBottom: `1px solid ${THEME.border}`, paddingBottom: 8, marginBottom: 8, fontSize: 12 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
+                      <strong>{Number(dp.amount)} {dp.coin} ({dp.network})</strong>
+                      <span style={{ fontWeight: 700, color: dp.status === 'credited' ? THEME.green : THEME.gold, textTransform: 'uppercase' }}>{dp.status}</span>
+                    </div>
+                    <div style={{ color: THEME.muted, wordBreak: 'break-all', fontFamily: 'monospace', fontSize: 11 }}>TX: {dp.tx_hash}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ================= ADMIN ARBITER TAB ================= */}
+        {tab === 'admin' && isAdmin && (
+          <div>
+            <div style={{ fontSize: 12, fontWeight: 800, color: THEME.gold, marginBottom: 8 }}>PENDING CRYPTO DEPOSITS</div>
+            {pendingDeposits.length === 0 && <div style={{ ...card, color: THEME.muted, fontSize: 13 }}>No pending deposits.</div>}
+            {pendingDeposits.map((dp) => (
+              <div key={dp.id} style={card}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+                  <strong>Deposit #{dp.id} • {Number(dp.amount)} {dp.coin}</strong>
+                  <span style={{ fontSize: 11, color: THEME.gold }}>{dp.network}</span>
+                </div>
+                <div style={{ fontSize: 12, color: THEME.muted, marginBottom: 10 }}>
+                  User: @{dp.username || dp.user_id} • TX: <span style={{ wordBreak: 'break-all', fontFamily: 'monospace' }}>{dp.tx_hash}</span>
+                </div>
+                <button style={{ ...btn(THEME.green, '#0B0E11'), width: '100%' }} onClick={() => handleApproveDeposit(dp.id)}>
+                  Approve & Credit Wallet
+                </button>
+              </div>
+            ))}
+
+            <div style={{ fontSize: 12, fontWeight: 800, color: THEME.red, marginTop: 14, marginBottom: 8 }}>OPEN DISPUTES (ARBITER)</div>
+            {disputes.length === 0 && <div style={{ ...card, color: THEME.muted, fontSize: 13 }}>No open disputes.</div>}
+            {disputes.map((d) => (
+              <div key={d.id} style={card}>
+                <div style={{ fontWeight: 700, marginBottom: 4 }}>Dispute #{d.id} (Trade #{d.trade_id} · {Number(d.amount)} {d.token})</div>
+                <p style={{ fontSize: 13, color: '#FCA5A5', margin: '4px 0 10px' }}>Reason: {d.reason}</p>
+                <button style={btn(THEME.red, '#fff')} onClick={() => banUser(d.id, d.opened_by)}>
+                  Ban Opener (UID #{d.opened_by})
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* ================= FIXED BOTTOM EXCHANGE NAVIGATION BAR ================= */}
+      <div
+        style={{
+          position: 'fixed',
+          bottom: 0,
+          left: 0,
+          right: 0,
+          background: 'rgba(24, 26, 32, 0.96)',
+          backdropFilter: 'blur(12px)',
+          borderTop: `1px solid ${THEME.border}`,
+          zIndex: 50,
+        }}
+      >
+        <div style={{ maxWidth: 480, margin: '0 auto', display: 'flex', justifyContent: 'space-around', padding: '8px 6px 10px' }}>
+          {[
+            { id: 'offers', label: 'P2P', icon: '⇄' },
+            { id: 'create', label: 'Post Ad', icon: '＋' },
+            { id: 'trades', label: 'Orders', icon: '☰' },
+            { id: 'wallet', label: 'Wallet', icon: '◈' },
+          ].map((item) => {
+            const active = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => switchTab(item.id)}
+                style={{
+                  flex: 1,
+                  background: 'transparent',
+                  border: 'none',
+                  color: active ? THEME.gold : THEME.muted,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: 2,
+                  cursor: 'pointer',
+                  fontSize: 11,
+                  fontWeight: active ? 800 : 600,
+                }}
+              >
+                <span style={{ fontSize: 17, lineHeight: 1 }}>{item.icon}</span>
+                <span>{item.label}</span>
+              </button>
             );
           })}
         </div>
-      )}
-
-      {/* CREATE OFFER TAB */}
-      {tab === 'create' && (
-        <form style={card} onSubmit={handleCreateOffer}>
-          <h3 style={{ marginTop: 0 }}>Create P2P Offer</h3>
-          <label style={{ fontSize: 12, color: '#94a3b8', display: 'block', marginBottom: 4 }}>Supported Coin (Only USDT, SOL, BTC allowed)</label>
-          <select style={input} value={form.asset_choice} onChange={(e) => setForm({ ...form, asset_choice: e.target.value })}>
-            <option value="USDT_TRC20">USDT (TRON / TRC20)</option>
-            <option value="USDT_ERC20">USDT (Ethereum / ERC20)</option>
-            <option value="SOL">SOL (Solana)</option>
-            <option value="BTC">BTC (Bitcoin)</option>
-          </select>
-
-          <input style={input} type="number" step="any" placeholder="Amount (e.g. 50)" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} required />
-          <select style={input} value={form.payment_type} onChange={(e) => setForm({ ...form, payment_type: e.target.value })}>
-            <option value="fiat">Fiat (Bank / UPI / PhonePe)</option>
-            <option value="giftcard">Gift Card</option>
-            <option value="crypto">Crypto</option>
-          </select>
-          <input style={input} placeholder="Payment Method (e.g. UPI, PhonePe)" value={form.payment_method} onChange={(e) => setForm({ ...form, payment_method: e.target.value })} required />
-          <div style={{ display: 'flex', gap: 8 }}>
-            <input style={input} type="number" step="any" placeholder="Total Price" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} required />
-            <input style={{ ...input, width: 100 }} placeholder="INR/USD" value={form.price_currency} onChange={(e) => setForm({ ...form, price_currency: e.target.value })} required />
-          </div>
-
-          <input style={input} placeholder="UPI ID for Receiving INR (e.g. name@okaxis)" value={form.upi_id} onChange={(e) => setForm({ ...form, upi_id: e.target.value })} />
-
-          <label style={{ display: 'block', background: '#0f172a', border: '1px dashed #38bdf8', borderRadius: 8, padding: 10, textAlign: 'center', marginBottom: 10, cursor: 'pointer', fontSize: 13, color: '#38bdf8' }}>
-            {form.payment_qr ? '✅ INR Receiving QR Attached (Tap to change)' : '📷 Upload QR for Receiving INR (Optional)'}
-            <input type="file" accept="image/*" onChange={handleFormQrSelect} style={{ display: 'none' }} />
-          </label>
-          {form.payment_qr && (
-            <div style={{ textAlign: 'center', marginBottom: 10 }}>
-              <img src={form.payment_qr} alt="Payment QR Preview" style={{ maxWidth: 160, borderRadius: 8, border: '1px solid #475569' }} />
-            </div>
-          )}
-
-          <input style={input} placeholder="Terms (optional)" value={form.terms} onChange={(e) => setForm({ ...form, terms: e.target.value })} />
-          <button style={{ ...btn('#2563eb'), width: '100%' }} type="submit">Publish Offer</button>
-        </form>
-      )}
-
-      {/* TRADES LIST TAB */}
-      {tab === 'trades' && !activeTrade && (
-        <div>
-          {loading && <p style={{ color: '#94a3b8' }}>Loading trades...</p>}
-          {!loading && trades.length === 0 && <div style={card}>You have no active trades yet.</div>}
-          {trades.map((t) => (
-            <div key={t.id} style={card}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
-                <strong>Trade #{t.id} · {Number(t.amount)} {t.token}</strong>
-                <span style={{ fontSize: 12, color: t.status === 'released' ? '#4ade80' : t.status === 'disputed' ? '#f87171' : '#fbbf24', textTransform: 'uppercase' }}>{t.status}</span>
-              </div>
-              <div style={{ fontSize: 12, color: '#94a3b8', marginBottom: 8 }}>
-                Network: {t.chain.toUpperCase()} • Your Role: {String(me?.id) === String(t.seller_id) ? 'Seller' : 'Buyer'} {t.has_qr ? '• QR Ready' : ''}
-              </div>
-              <button style={{ ...btn('#2563eb'), width: '100%' }} onClick={() => openTradeRoom(t)}>
-                Open Trade Room & Chat
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* ACTIVE TRADE ROOM */}
-      {tab === 'trades' && activeTrade && (
-        <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 10 }}>
-            <button style={btn('#334155')} onClick={() => { setActiveTrade(null); loadTrades(); }}>← Back</button>
-            <button style={btn('#334155')} onClick={() => openTradeRoom(activeTrade)}>↻ Refresh</button>
-          </div>
-
-          <div style={card}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <h3 style={{ margin: 0 }}>Trade #{activeTrade.id}</h3>
-              <span style={{ background: '#0f172a', padding: '4px 10px', borderRadius: 999, fontSize: 12, color: activeTrade.status === 'released' ? '#4ade80' : activeTrade.status === 'disputed' ? '#f87171' : '#fbbf24' }}>
-                {activeTrade.status.toUpperCase()}
-              </span>
-            </div>
-            <p style={{ fontSize: 13, color: '#cbd5e1', marginBottom: 10 }}>
-              Amount: <b>{Number(activeTrade.amount)} {activeTrade.token}</b> on <b>{activeTrade.chain.toUpperCase()}</b> • Role: <b>{isSeller ? 'Seller' : 'Buyer'}</b>
-            </p>
-
-            {/* Dual-party confirmation status pills */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 12 }}>
-              <div style={{ background: '#0f172a', padding: 8, borderRadius: 8, fontSize: 12, textAlign: 'center', border: `1px solid ${activeTrade.buyer_payment_done ? '#16a34a' : '#334155'}` }}>
-                <div style={{ color: '#94a3b8' }}>Buyer Status</div>
-                <div style={{ fontWeight: 600, color: activeTrade.buyer_payment_done ? '#4ade80' : '#fbbf24' }}>
-                  {activeTrade.buyer_payment_done ? '✅ Payment Done' : '⏳ Pending'}
-                </div>
-              </div>
-              <div style={{ background: '#0f172a', padding: 8, borderRadius: 8, fontSize: 12, textAlign: 'center', border: `1px solid ${activeTrade.seller_payment_done ? '#16a34a' : '#334155'}` }}>
-                <div style={{ color: '#94a3b8' }}>Seller Status</div>
-                <div style={{ fontWeight: 600, color: activeTrade.seller_payment_done ? '#4ade80' : '#fbbf24' }}>
-                  {activeTrade.seller_payment_done ? '✅ Payment Done' : '⏳ Pending'}
-                </div>
-              </div>
-            </div>
-
-            {/* INR Payment Details: Copyable UPI ID + QR Code */}
-            <div style={{ background: '#0f172a', border: '1px solid #334155', borderRadius: 10, padding: 12, marginBottom: 12, textAlign: 'center' }}>
-              <div style={{ fontSize: 12, fontWeight: 600, color: '#38bdf8', marginBottom: 8 }}>
-                {isSeller ? 'INR Receiving UPI ID & QR Code' : 'Pay INR via UPI ID or QR Code'}
-              </div>
-
-              {activeTrade.upi_id ? (
-                <div style={{ background: '#1e293b', border: '1px solid #475569', borderRadius: 8, padding: '8px 10px', marginBottom: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                  <div style={{ textAlign: 'left', overflow: 'hidden' }}>
-                    <div style={{ fontSize: 10, color: '#94a3b8' }}>UPI ID</div>
-                    <div style={{ fontFamily: 'monospace', fontSize: 13, color: '#f8fafc', wordBreak: 'break-all', userSelect: 'all' }}>
-                      {activeTrade.upi_id}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleCopyUpi(activeTrade.upi_id)}
-                    style={{ ...btn('#2563eb'), padding: '7px 12px', fontSize: 12, whiteSpace: 'nowrap' }}
-                  >
-                    {copiedUpi ? '✅ Copied' : '📋 Copy UPI'}
-                  </button>
-                </div>
-              ) : (
-                <div style={{ fontSize: 12, color: '#94a3b8', marginBottom: 8 }}>
-                  {isSeller ? 'No UPI ID added yet. Add your UPI ID below:' : 'Seller has not added a UPI ID yet.'}
-                </div>
-              )}
-
-              {isSeller && !isTradeClosed && (
-                <form onSubmit={handleSaveTradeUpi} style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
-                  <input
-                    style={{ ...input, marginBottom: 0, fontSize: 13, padding: '8px 10px' }}
-                    placeholder={activeTrade.upi_id ? 'Update UPI ID...' : 'Enter UPI ID (e.g. name@upi)'}
-                    value={tradeUpiInput}
-                    onChange={(e) => setTradeUpiInput(e.target.value)}
-                  />
-                  <button type="submit" disabled={upiSaving} style={{ ...btn('#2563eb'), whiteSpace: 'nowrap', padding: '8px 12px' }}>
-                    {upiSaving ? 'Saving...' : 'Save UPI'}
-                  </button>
-                </form>
-              )}
-
-              {activeTrade.payment_qr ? (
-                <div>
-                  <img
-                    src={activeTrade.payment_qr}
-                    alt="INR Payment QR"
-                    style={{ maxWidth: 210, width: '100%', borderRadius: 8, background: '#fff', padding: 6, marginBottom: 8 }}
-                  />
-                  <div>
-                    <button
-                      type="button"
-                      onClick={() => handleDownloadQr(activeTrade)}
-                      style={{ ...btn('#0284c7'), fontSize: 12, padding: '8px 14px' }}
-                    >
-                      📥 Save / Download QR Image
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div style={{ fontSize: 12, color: '#94a3b8', marginBottom: isSeller ? 8 : 0 }}>
-                  {isSeller ? 'No QR uploaded yet. Upload your UPI / PhonePe QR below:' : 'Seller has not uploaded a QR code yet.'}
-                </div>
-              )}
-
-              {isSeller && !isTradeClosed && (
-                <label style={{ display: 'inline-block', marginTop: 8, background: '#1d4ed8', color: '#fff', padding: '8px 14px', borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>
-                  {qrUploading ? 'Uploading QR...' : (activeTrade.payment_qr ? '🔄 Replace Receiving QR' : '📷 Upload QR for Receiving INR')}
-                  <input type="file" accept="image/*" onChange={handleTradeQrUpload} disabled={qrUploading} style={{ display: 'none' }} />
-                </label>
-              )}
-            </div>
-
-            {/* "Payment Done" & "Payment Not Received" Buttons for BOTH Parties */}
-            {!isTradeClosed && (
-              <div style={{ marginBottom: 12 }}>
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <button
-                    style={{ ...btn(myPaymentDone ? '#15803d' : '#16a34a'), flex: 1, opacity: myPaymentDone ? 0.75 : 1 }}
-                    disabled={actionLoading || myPaymentDone}
-                    onClick={() => runTradeAction('payment-done')}
-                  >
-                    {myPaymentDone ? '✅ Payment Done' : 'Payment Done'}
-                  </button>
-
-                  <button
-                    style={{ ...btn('#dc2626'), flex: 1 }}
-                    disabled={actionLoading}
-                    onClick={() => runTradeAction('payment-not-received')}
-                  >
-                    Payment Not Received
-                  </button>
-                </div>
-
-                {myPaymentDone && !counterpartyPaymentDone && (
-                  <div style={{ fontSize: 12, color: '#38bdf8', background: '#0f172a', padding: 8, borderRadius: 8, marginTop: 8, textAlign: 'center' }}>
-                    You confirmed <b>Payment Done</b>. Waiting for {isSeller ? 'Buyer' : 'Seller'} to tap <b>Payment Done</b>...
-                  </div>
-                )}
-              </div>
-            )}
-
-            {activeTrade.status === 'released' && (
-              <div style={{ fontSize: 13, color: '#4ade80', background: '#0f172a', padding: 10, borderRadius: 8, marginBottom: 12, textAlign: 'center', fontWeight: 600 }}>
-                🎉 Both Parties Confirmed Payment Done — Trade Completed!
-              </div>
-            )}
-
-            {activeTrade.status === 'disputed' && (
-              <div style={{ fontSize: 13, color: '#fca5a5', background: '#450a0a', border: '1px solid #991b1b', padding: 10, borderRadius: 8, marginBottom: 12, textAlign: 'center' }}>
-                🚨 Trade Disputed (Payment Not Received reported). Admin Arbiter is reviewing this trade.
-              </div>
-            )}
-
-            <div style={{ maxHeight: 220, overflowY: 'auto', background: '#0f172a', padding: 10, borderRadius: 8, marginBottom: 10 }}>
-              {messages.length === 0 && <div style={{ color: '#64748b', fontSize: 13 }}>No messages yet.</div>}
-              {messages.map((m) => (
-                <div key={m.id} style={{ marginBottom: 8, fontSize: 13 }}>
-                  <span style={{ color: String(m.sender_id) === String(me?.id) ? '#38bdf8' : '#a7f3d0', fontWeight: 600 }}>
-                    {String(m.sender_id) === String(me?.id) ? 'You' : `User #${m.sender_id}`}:
-                  </span>{' '}
-                  {m.body}
-                </div>
-              ))}
-            </div>
-            <form onSubmit={sendMessage} style={{ display: 'flex', gap: 6 }}>
-              <input style={{ ...input, marginBottom: 0 }} placeholder="Message counterparty..." value={msgText} onChange={(e) => setMsgText(e.target.value)} />
-              <button style={btn('#2563eb')} type="submit">Send</button>
-            </form>
-          </div>
-
-          {!isTradeClosed && (
-            <div style={card}>
-              <h4 style={{ marginTop: 0, color: '#f87171' }}>Report Issue / Custom Dispute</h4>
-              <input style={input} placeholder="Describe the issue..." value={disputeReason} onChange={(e) => setDisputeReason(e.target.value)} />
-              <button style={{ ...btn('#dc2626'), width: '100%' }} onClick={openDispute}>Submit Dispute</button>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* ADMIN TAB */}
-      {tab === 'admin' && isAdmin && (
-        <div>
-          <h3 style={{ marginTop: 0 }}>Pending Crypto Deposits</h3>
-          {pendingDeposits.length === 0 && <div style={card}>No pending deposits.</div>}
-          {pendingDeposits.map((dp) => (
-            <div key={dp.id} style={card}>
-              <div><strong>Deposit #{dp.id}</strong> — {Number(dp.amount)} {dp.coin} ({dp.network})</div>
-              <div style={{ fontSize: 12, color: '#94a3b8', marginBottom: 6 }}>
-                User: @{dp.username || dp.user_id} • TX: <span style={{ wordBreak: 'break-all' }}>{dp.tx_hash}</span>
-              </div>
-              <button style={btn('#16a34a')} onClick={() => handleApproveDeposit(dp.id)}>
-                Approve & Credit Wallet
-              </button>
-            </div>
-          ))}
-
-          <h3>Open Disputes (Arbiter)</h3>
-          {disputes.length === 0 && <div style={card}>No open disputes.</div>}
-          {disputes.map((d) => (
-            <div key={d.id} style={card}>
-              <div><strong>Dispute #{d.id}</strong> (Trade #{d.trade_id} · {Number(d.amount)} {d.token})</div>
-              <p style={{ fontSize: 13, color: '#fca5a5' }}>Reason: {d.reason}</p>
-              <button style={btn('#dc2626')} onClick={() => banUser(d.id, d.opened_by)}>
-                Ban Opener (User #{d.opened_by})
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
+      </div>
     </div>
   );
 }
