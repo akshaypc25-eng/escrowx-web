@@ -320,12 +320,15 @@ export default function App() {
     }
   };
 
-  const runTradeAction = async (action) => {
+  const runTradeAction = async (action, body = null) => {
     if (!activeTrade || actionLoading) return;
     setActionLoading(true);
     setStatusMsg('');
     try {
-      const d = await apiFetch(`/api/trades/${activeTrade.id}/${action}`, { method: 'POST' });
+      const d = await apiFetch(`/api/trades/${activeTrade.id}/${action}`, {
+        method: 'POST',
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
       setActiveTrade(d.trade);
       await refreshMessages(activeTrade.id);
     } catch (e) {
@@ -381,6 +384,9 @@ export default function App() {
 
   const isSeller = me && activeTrade && String(me.id) === String(activeTrade.seller_id);
   const isBuyer = me && activeTrade && String(me.id) === String(activeTrade.buyer_id);
+  const myPaymentDone = activeTrade ? (isSeller ? Boolean(activeTrade.seller_payment_done) : Boolean(activeTrade.buyer_payment_done)) : false;
+  const counterpartyPaymentDone = activeTrade ? (isSeller ? Boolean(activeTrade.buyer_payment_done) : Boolean(activeTrade.seller_payment_done)) : false;
+  const isTradeClosed = activeTrade && ['released', 'cancelled', 'refunded'].includes(activeTrade.status);
   const currentAsset = SUPPORTED_COINS.find((c) => c.id === selectedDepositAsset) || SUPPORTED_COINS[0];
 
   return (
@@ -415,7 +421,7 @@ export default function App() {
         )}
       </div>
 
-      {/* WALLET TAB: Account balances + strict 4-address deposit screen */}
+      {/* WALLET TAB */}
       {tab === 'wallet' && (
         <div>
           <div style={card}>
@@ -538,7 +544,7 @@ export default function App() {
         </div>
       )}
 
-      {/* CREATE OFFER TAB (Strictly restricted to USDT TRC20, USDT ERC20, SOL, BTC) */}
+      {/* CREATE OFFER TAB */}
       {tab === 'create' && (
         <form style={card} onSubmit={handleCreateOffer}>
           <h3 style={{ marginTop: 0 }}>Create P2P Offer</h3>
@@ -586,7 +592,7 @@ export default function App() {
             <div key={t.id} style={card}>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
                 <strong>Trade #{t.id} · {Number(t.amount)} {t.token}</strong>
-                <span style={{ fontSize: 12, color: t.status === 'released' ? '#4ade80' : '#fbbf24', textTransform: 'uppercase' }}>{t.status}</span>
+                <span style={{ fontSize: 12, color: t.status === 'released' ? '#4ade80' : t.status === 'disputed' ? '#f87171' : '#fbbf24', textTransform: 'uppercase' }}>{t.status}</span>
               </div>
               <div style={{ fontSize: 12, color: '#94a3b8', marginBottom: 8 }}>
                 Network: {t.chain.toUpperCase()} • Your Role: {String(me?.id) === String(t.seller_id) ? 'Seller' : 'Buyer'} {t.has_qr ? '• QR Ready' : ''}
@@ -610,13 +616,29 @@ export default function App() {
           <div style={card}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <h3 style={{ margin: 0 }}>Trade #{activeTrade.id}</h3>
-              <span style={{ background: '#0f172a', padding: '4px 10px', borderRadius: 999, fontSize: 12, color: activeTrade.status === 'released' ? '#4ade80' : '#fbbf24' }}>
+              <span style={{ background: '#0f172a', padding: '4px 10px', borderRadius: 999, fontSize: 12, color: activeTrade.status === 'released' ? '#4ade80' : activeTrade.status === 'disputed' ? '#f87171' : '#fbbf24' }}>
                 {activeTrade.status.toUpperCase()}
               </span>
             </div>
-            <p style={{ fontSize: 13, color: '#cbd5e1', marginBottom: 12 }}>
+            <p style={{ fontSize: 13, color: '#cbd5e1', marginBottom: 10 }}>
               Amount: <b>{Number(activeTrade.amount)} {activeTrade.token}</b> on <b>{activeTrade.chain.toUpperCase()}</b> • Role: <b>{isSeller ? 'Seller' : 'Buyer'}</b>
             </p>
+
+            {/* Dual-party confirmation status pills */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 12 }}>
+              <div style={{ background: '#0f172a', padding: 8, borderRadius: 8, fontSize: 12, textAlign: 'center', border: `1px solid ${activeTrade.buyer_payment_done ? '#16a34a' : '#334155'}` }}>
+                <div style={{ color: '#94a3b8' }}>Buyer Status</div>
+                <div style={{ fontWeight: 600, color: activeTrade.buyer_payment_done ? '#4ade80' : '#fbbf24' }}>
+                  {activeTrade.buyer_payment_done ? '✅ Payment Done' : '⏳ Pending'}
+                </div>
+              </div>
+              <div style={{ background: '#0f172a', padding: 8, borderRadius: 8, fontSize: 12, textAlign: 'center', border: `1px solid ${activeTrade.seller_payment_done ? '#16a34a' : '#334155'}` }}>
+                <div style={{ color: '#94a3b8' }}>Seller Status</div>
+                <div style={{ fontWeight: 600, color: activeTrade.seller_payment_done ? '#4ade80' : '#fbbf24' }}>
+                  {activeTrade.seller_payment_done ? '✅ Payment Done' : '⏳ Pending'}
+                </div>
+              </div>
+            </div>
 
             {/* INR Receiving QR Section */}
             <div style={{ background: '#0f172a', border: '1px solid #334155', borderRadius: 10, padding: 12, marginBottom: 12, textAlign: 'center' }}>
@@ -647,7 +669,7 @@ export default function App() {
                 </div>
               )}
 
-              {isSeller && activeTrade.status !== 'released' && (
+              {isSeller && !isTradeClosed && (
                 <label style={{ display: 'inline-block', marginTop: 8, background: '#1d4ed8', color: '#fff', padding: '8px 14px', borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>
                   {qrUploading ? 'Uploading QR...' : (activeTrade.payment_qr ? '🔄 Replace Receiving QR' : '📷 Upload QR for Receiving INR')}
                   <input type="file" accept="image/*" onChange={handleTradeQrUpload} disabled={qrUploading} style={{ display: 'none' }} />
@@ -655,46 +677,44 @@ export default function App() {
               )}
             </div>
 
-            {/* Confirmation actions */}
-            {activeTrade.status === 'pending_funding' && (
-              isSeller ? (
-                <button style={{ ...btn('#16a34a'), width: '100%', marginBottom: 12 }} disabled={actionLoading} onClick={() => runTradeAction('fund')}>
-                  {actionLoading ? 'Confirming...' : `Lock ${Number(activeTrade.amount)} ${activeTrade.token} in Escrow`}
-                </button>
-              ) : (
-                <div style={{ fontSize: 13, color: '#fbbf24', background: '#0f172a', padding: 10, borderRadius: 8, marginBottom: 12 }}>
-                  Waiting for Seller to lock {Number(activeTrade.amount)} {activeTrade.token} in escrow...
-                </div>
-              )
-            )}
+            {/* "Payment Done" & "Payment Not Received" Buttons for BOTH Parties */}
+            {!isTradeClosed && (
+              <div style={{ marginBottom: 12 }}>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button
+                    style={{ ...btn(myPaymentDone ? '#15803d' : '#16a34a'), flex: 1, opacity: myPaymentDone ? 0.75 : 1 }}
+                    disabled={actionLoading || myPaymentDone}
+                    onClick={() => runTradeAction('payment-done')}
+                  >
+                    {myPaymentDone ? '✅ Payment Done' : 'Payment Done'}
+                  </button>
 
-            {activeTrade.status === 'funded' && (
-              isBuyer ? (
-                <button style={{ ...btn('#16a34a'), width: '100%', marginBottom: 12 }} disabled={actionLoading} onClick={() => runTradeAction('pay')}>
-                  {actionLoading ? 'Confirming...' : 'Payment Done (I Have Paid)'}
-                </button>
-              ) : (
-                <div style={{ fontSize: 13, color: '#38bdf8', background: '#0f172a', padding: 10, borderRadius: 8, marginBottom: 12 }}>
-                  Escrow locked! Waiting for Buyer to complete payment and tap "Payment Done"...
+                  <button
+                    style={{ ...btn('#dc2626'), flex: 1 }}
+                    disabled={actionLoading}
+                    onClick={() => runTradeAction('payment-not-received')}
+                  >
+                    Payment Not Received
+                  </button>
                 </div>
-              )
-            )}
 
-            {activeTrade.status === 'paid' && (
-              isSeller ? (
-                <button style={{ ...btn('#16a34a'), width: '100%', marginBottom: 12 }} disabled={actionLoading} onClick={() => runTradeAction('release')}>
-                  {actionLoading ? 'Releasing...' : `Payment Received & Release ${Number(activeTrade.amount)} ${activeTrade.token}`}
-                </button>
-              ) : (
-                <div style={{ fontSize: 13, color: '#38bdf8', background: '#0f172a', padding: 10, borderRadius: 8, marginBottom: 12 }}>
-                  Payment marked done! Waiting for Seller to confirm "Payment Received" & release funds...
-                </div>
-              )
+                {myPaymentDone && !counterpartyPaymentDone && (
+                  <div style={{ fontSize: 12, color: '#38bdf8', background: '#0f172a', padding: 8, borderRadius: 8, marginTop: 8, textAlign: 'center' }}>
+                    You confirmed <b>Payment Done</b>. Waiting for {isSeller ? 'Buyer' : 'Seller'} to tap <b>Payment Done</b>...
+                  </div>
+                )}
+              </div>
             )}
 
             {activeTrade.status === 'released' && (
               <div style={{ fontSize: 13, color: '#4ade80', background: '#0f172a', padding: 10, borderRadius: 8, marginBottom: 12, textAlign: 'center', fontWeight: 600 }}>
-                Trade Completed! Funds Released.
+                🎉 Both Parties Confirmed Payment Done — Trade Completed!
+              </div>
+            )}
+
+            {activeTrade.status === 'disputed' && (
+              <div style={{ fontSize: 13, color: '#fca5a5', background: '#450a0a', border: '1px solid #991b1b', padding: 10, borderRadius: 8, marginBottom: 12, textAlign: 'center' }}>
+                🚨 Trade Disputed (Payment Not Received reported). Admin Arbiter is reviewing this trade.
               </div>
             )}
 
@@ -715,9 +735,9 @@ export default function App() {
             </form>
           </div>
 
-          {['funded', 'paid'].includes(activeTrade.status) && (
+          {!isTradeClosed && (
             <div style={card}>
-              <h4 style={{ marginTop: 0, color: '#f87171' }}>Open Dispute</h4>
+              <h4 style={{ marginTop: 0, color: '#f87171' }}>Report Issue / Custom Dispute</h4>
               <input style={input} placeholder="Describe the issue..." value={disputeReason} onChange={(e) => setDisputeReason(e.target.value)} />
               <button style={{ ...btn('#dc2626'), width: '100%' }} onClick={openDispute}>Submit Dispute</button>
             </div>
