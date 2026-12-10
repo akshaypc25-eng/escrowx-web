@@ -142,10 +142,15 @@ export default function App() {
   const [typeFilter, setTypeFilter] = useState('');
 
   const [wallet, setWallet] = useState(null);
+  const [walletMode, setWalletMode] = useState('deposit');
   const [deposits, setDeposits] = useState([]);
+  const [withdrawals, setWithdrawals] = useState([]);
   const [selectedDepositAsset, setSelectedDepositAsset] = useState('USDT_TRC20');
   const [depositAmount, setDepositAmount] = useState('');
   const [depositTxHash, setDepositTxHash] = useState('');
+  const [selectedWithdrawAsset, setSelectedWithdrawAsset] = useState('USDT_TRC20');
+  const [withdrawAmount, setWithdrawAmount] = useState('');
+  const [withdrawAddress, setWithdrawAddress] = useState('');
   const [copiedAddr, setCopiedAddr] = useState(false);
 
   const [trades, setTrades] = useState([]);
@@ -161,6 +166,8 @@ export default function App() {
 
   const [disputes, setDisputes] = useState([]);
   const [pendingDeposits, setPendingDeposits] = useState([]);
+  const [pendingWithdrawals, setPendingWithdrawals] = useState([]);
+  const [wdTxInputs, setWdTxInputs] = useState({});
   const [platformFeePct, setPlatformFeePct] = useState(0.5);
   const [feeInput, setFeeInput] = useState('0.5');
   const [feeRevenue, setFeeRevenue] = useState([]);
@@ -229,6 +236,7 @@ export default function App() {
       const d = await apiFetch('/api/wallet');
       setWallet(d.wallet);
       setDeposits(d.deposits || []);
+      setWithdrawals(d.withdrawals || []);
     } catch (e) {
       setStatusMsg(e.message);
     } finally {
@@ -254,6 +262,7 @@ export default function App() {
       const d = await apiFetch('/api/admin/disputes');
       setDisputes(d.disputes || []);
       setPendingDeposits(d.pending_deposits || []);
+      setPendingWithdrawals(d.pending_withdrawals || []);
       setFeeRevenue(d.fee_revenue || []);
       if (d.fee_percent != null) {
         setPlatformFeePct(Number(d.fee_percent));
@@ -279,6 +288,53 @@ export default function App() {
     navigator.clipboard?.writeText(addr);
     setCopiedAddr(true);
     setTimeout(() => setCopiedAddr(false), 2000);
+  };
+
+  const handleWithdrawSubmit = async (e) => {
+    e.preventDefault();
+    haptic('medium');
+    setStatusMsg('');
+    try {
+      await apiFetch('/api/wallet/withdraw', {
+        method: 'POST',
+        body: JSON.stringify({
+          asset_key: selectedWithdrawAsset,
+          amount: Number(withdrawAmount),
+          to_address: withdrawAddress.trim(),
+        }),
+      });
+      setWithdrawAmount('');
+      setWithdrawAddress('');
+      setStatusMsg('Withdrawal request submitted! Balance locked pending payout.');
+      loadWallet();
+    } catch (err) {
+      setStatusMsg(`Error: ${err.message}`);
+    }
+  };
+
+  const handleApproveWithdrawal = async (wdId) => {
+    haptic('medium');
+    try {
+      await apiFetch(`/api/admin/withdrawals/${wdId}/approve`, {
+        method: 'POST',
+        body: JSON.stringify({ tx_hash: wdTxInputs[wdId] || '' }),
+      });
+      setStatusMsg(`Withdrawal #${wdId} marked as Paid!`);
+      loadAdminData();
+    } catch (err) {
+      setStatusMsg(`Error: ${err.message}`);
+    }
+  };
+
+  const handleRejectWithdrawal = async (wdId) => {
+    haptic('heavy');
+    try {
+      await apiFetch(`/api/admin/withdrawals/${wdId}/reject`, { method: 'POST' });
+      setStatusMsg(`Withdrawal #${wdId} rejected & refunded to user wallet.`);
+      loadAdminData();
+    } catch (err) {
+      setStatusMsg(`Error: ${err.message}`);
+    }
   };
 
   const handleDepositSubmit = async (e) => {
@@ -591,6 +647,14 @@ export default function App() {
   const counterpartyPaymentDone = activeTrade ? (isSeller ? Boolean(activeTrade.buyer_payment_done) : Boolean(activeTrade.seller_payment_done)) : false;
   const isTradeClosed = activeTrade && ['released', 'cancelled', 'refunded'].includes(activeTrade.status);
   const currentAsset = SUPPORTED_COINS.find((c) => c.id === selectedDepositAsset) || SUPPORTED_COINS[0];
+  const currentWithdrawAsset = SUPPORTED_COINS.find((c) => c.id === selectedWithdrawAsset) || SUPPORTED_COINS[0];
+  const availableWithdrawBal = Number(
+    currentWithdrawAsset.coin === 'USDT'
+      ? wallet?.usdt_balance
+      : currentWithdrawAsset.coin === 'SOL'
+      ? wallet?.sol_balance
+      : wallet?.btc_balance
+  ) || 0;
 
   const filteredOffers = offers.filter((o) =>
     coinPillFilter === 'ALL' ? true : String(o.token).toUpperCase() === coinPillFilter
@@ -1182,55 +1246,178 @@ export default function App() {
               </div>
             </div>
 
-            {/* Deposit Card */}
-            <div style={card}>
-              <h3 style={{ marginTop: 0, marginBottom: 8, fontSize: 16 }}>Deposit Crypto</h3>
-              <div style={{ fontSize: 11, color: '#FCA5A5', background: THEME.redSoft, border: `1px solid ${THEME.red}`, padding: 9, borderRadius: 8, marginBottom: 12, lineHeight: 1.4 }}>
-                ⚠️ Only <b>USDT (TRC20)</b>, <b>USDT (ERC20)</b>, <b>SOL</b>, and <b>BTC</b> are supported. Any other coin or network transferred will be permanently lost.
-              </div>
-
-              <label style={{ fontSize: 11, color: THEME.muted, display: 'block', marginBottom: 4 }}>Select Coin & Network</label>
-              <select style={input} value={selectedDepositAsset} onChange={(e) => { setSelectedDepositAsset(e.target.value); setCopiedAddr(false); }}>
-                <option value="USDT_TRC20">USDT — TRON (TRC20)</option>
-                <option value="USDT_ERC20">USDT — Ethereum (ERC20)</option>
-                <option value="SOL">SOL — Solana</option>
-                <option value="BTC">BTC — Bitcoin</option>
-              </select>
-
-              <div style={{ background: THEME.bg, padding: 12, borderRadius: 10, border: `1px solid ${THEME.border}`, marginBottom: 12 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: THEME.gold, fontWeight: 700, marginBottom: 8 }}>
-                  <CoinBadge coin={currentAsset.coin} size={20} />
-                  <span>{currentAsset.coin} ({currentAsset.network}) Address</span>
-                </div>
-                <div style={{ wordBreak: 'break-all', fontFamily: 'monospace', fontSize: 13, background: THEME.surface, padding: 10, borderRadius: 8, border: `1px solid ${THEME.border}`, marginBottom: 10, userSelect: 'all', color: THEME.text }}>
-                  {currentAsset.address}
-                </div>
-                <button type="button" style={{ ...btn(THEME.gold, THEME.goldDark), width: '100%' }} onClick={() => handleCopyAddress(currentAsset.address)}>
-                  {copiedAddr ? '✓ Address Copied' : `Copy ${currentAsset.coin} Address`}
-                </button>
-              </div>
-
-              <form onSubmit={handleDepositSubmit}>
-                <div style={{ fontSize: 12, color: THEME.muted, marginBottom: 6 }}>Submit TXID after sending crypto to credit your balance:</div>
-                <input style={input} type="number" step="any" placeholder={`Amount (${currentAsset.coin})`} value={depositAmount} onChange={(e) => setDepositAmount(e.target.value)} required />
-                <input style={input} placeholder="Transaction Hash / TXID" value={depositTxHash} onChange={(e) => setDepositTxHash(e.target.value)} required />
-                <button style={{ ...btn(THEME.green, '#0B0E11'), width: '100%' }} type="submit">Submit Deposit Proof</button>
-              </form>
+            {/* Deposit / Withdraw Switcher */}
+            <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+              <button
+                type="button"
+                onClick={() => { haptic('light'); setWalletMode('deposit'); }}
+                style={{
+                  flex: 1,
+                  padding: '10px 0',
+                  borderRadius: 10,
+                  border: `1px solid ${walletMode === 'deposit' ? THEME.green : THEME.border}`,
+                  background: walletMode === 'deposit' ? THEME.greenSoft : THEME.surface,
+                  color: walletMode === 'deposit' ? THEME.green : THEME.muted,
+                  fontWeight: 800,
+                  fontSize: 13,
+                  cursor: 'pointer',
+                }}
+              >
+                ↓ Deposit
+              </button>
+              <button
+                type="button"
+                onClick={() => { haptic('light'); setWalletMode('withdraw'); }}
+                style={{
+                  flex: 1,
+                  padding: '10px 0',
+                  borderRadius: 10,
+                  border: `1px solid ${walletMode === 'withdraw' ? THEME.gold : THEME.border}`,
+                  background: walletMode === 'withdraw' ? 'rgba(252, 213, 53, 0.14)' : THEME.surface,
+                  color: walletMode === 'withdraw' ? THEME.gold : THEME.muted,
+                  fontWeight: 800,
+                  fontSize: 13,
+                  cursor: 'pointer',
+                }}
+              >
+                ↑ Withdraw
+              </button>
             </div>
 
-            {deposits.length > 0 && (
-              <div style={card}>
-                <div style={{ fontSize: 12, fontWeight: 800, color: THEME.muted, marginBottom: 10 }}>DEPOSIT HISTORY</div>
-                {deposits.map((dp) => (
-                  <div key={dp.id} style={{ borderBottom: `1px solid ${THEME.border}`, paddingBottom: 8, marginBottom: 8, fontSize: 12 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
-                      <strong>{Number(dp.amount)} {dp.coin} ({dp.network})</strong>
-                      <span style={{ fontWeight: 700, color: dp.status === 'credited' ? THEME.green : THEME.gold, textTransform: 'uppercase' }}>{dp.status}</span>
-                    </div>
-                    <div style={{ color: THEME.muted, wordBreak: 'break-all', fontFamily: 'monospace', fontSize: 11 }}>TX: {dp.tx_hash}</div>
+            {walletMode === 'deposit' && (
+              <>
+                <div style={card}>
+                  <h3 style={{ marginTop: 0, marginBottom: 8, fontSize: 16 }}>Deposit Crypto</h3>
+                  <div style={{ fontSize: 11, color: '#FCA5A5', background: THEME.redSoft, border: `1px solid ${THEME.red}`, padding: 9, borderRadius: 8, marginBottom: 12, lineHeight: 1.4 }}>
+                    ⚠️ Only <b>USDT (TRC20)</b>, <b>USDT (ERC20)</b>, <b>SOL</b>, and <b>BTC</b> are supported. Any other coin or network transferred will be permanently lost.
                   </div>
-                ))}
-              </div>
+
+                  <label style={{ fontSize: 11, color: THEME.muted, display: 'block', marginBottom: 4 }}>Select Coin & Network</label>
+                  <select style={input} value={selectedDepositAsset} onChange={(e) => { setSelectedDepositAsset(e.target.value); setCopiedAddr(false); }}>
+                    <option value="USDT_TRC20">USDT — TRON (TRC20)</option>
+                    <option value="USDT_ERC20">USDT — Ethereum (ERC20)</option>
+                    <option value="SOL">SOL — Solana</option>
+                    <option value="BTC">BTC — Bitcoin</option>
+                  </select>
+
+                  <div style={{ background: THEME.bg, padding: 12, borderRadius: 10, border: `1px solid ${THEME.border}`, marginBottom: 12 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: THEME.gold, fontWeight: 700, marginBottom: 8 }}>
+                      <CoinBadge coin={currentAsset.coin} size={20} />
+                      <span>{currentAsset.coin} ({currentAsset.network}) Address</span>
+                    </div>
+                    <div style={{ wordBreak: 'break-all', fontFamily: 'monospace', fontSize: 13, background: THEME.surface, padding: 10, borderRadius: 8, border: `1px solid ${THEME.border}`, marginBottom: 10, userSelect: 'all', color: THEME.text }}>
+                      {currentAsset.address}
+                    </div>
+                    <button type="button" style={{ ...btn(THEME.gold, THEME.goldDark), width: '100%' }} onClick={() => handleCopyAddress(currentAsset.address)}>
+                      {copiedAddr ? '✓ Address Copied' : `Copy ${currentAsset.coin} Address`}
+                    </button>
+                  </div>
+
+                  <form onSubmit={handleDepositSubmit}>
+                    <div style={{ fontSize: 12, color: THEME.muted, marginBottom: 6 }}>Submit TXID after sending crypto to credit your balance:</div>
+                    <input style={input} type="number" step="any" placeholder={`Amount (${currentAsset.coin})`} value={depositAmount} onChange={(e) => setDepositAmount(e.target.value)} required />
+                    <input style={input} placeholder="Transaction Hash / TXID" value={depositTxHash} onChange={(e) => setDepositTxHash(e.target.value)} required />
+                    <button style={{ ...btn(THEME.green, '#0B0E11'), width: '100%' }} type="submit">Submit Deposit Proof</button>
+                  </form>
+                </div>
+
+                {deposits.length > 0 && (
+                  <div style={card}>
+                    <div style={{ fontSize: 12, fontWeight: 800, color: THEME.muted, marginBottom: 10 }}>DEPOSIT HISTORY</div>
+                    {deposits.map((dp) => (
+                      <div key={dp.id} style={{ borderBottom: `1px solid ${THEME.border}`, paddingBottom: 8, marginBottom: 8, fontSize: 12 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
+                          <strong>{Number(dp.amount)} {dp.coin} ({dp.network})</strong>
+                          <span style={{ fontWeight: 700, color: dp.status === 'credited' ? THEME.green : THEME.gold, textTransform: 'uppercase' }}>{dp.status}</span>
+                        </div>
+                        <div style={{ color: THEME.muted, wordBreak: 'break-all', fontFamily: 'monospace', fontSize: 11 }}>TX: {dp.tx_hash}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+
+            {walletMode === 'withdraw' && (
+              <>
+                <div style={card}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                    <h3 style={{ margin: 0, fontSize: 16 }}>Withdraw Crypto</h3>
+                    <span style={{ fontSize: 11, color: THEME.gold, fontWeight: 700 }}>
+                      Avail: {availableWithdrawBal} {currentWithdrawAsset.coin}
+                    </span>
+                  </div>
+
+                  <div style={{ fontSize: 11, color: THEME.muted, background: THEME.bg, border: `1px solid ${THEME.border}`, padding: 9, borderRadius: 8, marginBottom: 12, lineHeight: 1.4 }}>
+                    Supported withdrawal networks: <b>USDT (TRON TRC20)</b>, <b>USDT (Ethereum ERC20)</b>, <b>SOL (Solana)</b>, and <b>BTC (Bitcoin)</b>. Make sure your destination wallet matches the selected network.
+                  </div>
+
+                  <form onSubmit={handleWithdrawSubmit}>
+                    <label style={{ fontSize: 11, color: THEME.muted, display: 'block', marginBottom: 4 }}>Select Coin & Network</label>
+                    <select style={input} value={selectedWithdrawAsset} onChange={(e) => setSelectedWithdrawAsset(e.target.value)}>
+                      <option value="USDT_TRC20">USDT — TRON (TRC20)</option>
+                      <option value="USDT_ERC20">USDT — Ethereum (ERC20)</option>
+                      <option value="SOL">SOL — Solana</option>
+                      <option value="BTC">BTC — Bitcoin</option>
+                    </select>
+
+                    <label style={{ fontSize: 11, color: THEME.muted, display: 'block', marginBottom: 4 }}>
+                      Destination {currentWithdrawAsset.network} Address
+                    </label>
+                    <input
+                      style={{ ...input, fontFamily: 'monospace', fontSize: 13 }}
+                      placeholder={`Paste your ${currentWithdrawAsset.coin} (${currentWithdrawAsset.shortNet}) wallet address`}
+                      value={withdrawAddress}
+                      onChange={(e) => setWithdrawAddress(e.target.value)}
+                      required
+                    />
+
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                      <label style={{ fontSize: 11, color: THEME.muted }}>Amount ({currentWithdrawAsset.coin})</label>
+                      <button
+                        type="button"
+                        onClick={() => setWithdrawAmount(String(availableWithdrawBal))}
+                        style={{ background: 'transparent', border: 'none', color: THEME.gold, fontSize: 11, fontWeight: 800, cursor: 'pointer', padding: 0 }}
+                      >
+                        MAX ({availableWithdrawBal})
+                      </button>
+                    </div>
+                    <input
+                      style={input}
+                      type="number"
+                      step="any"
+                      placeholder={`0.00 ${currentWithdrawAsset.coin}`}
+                      value={withdrawAmount}
+                      onChange={(e) => setWithdrawAmount(e.target.value)}
+                      required
+                    />
+
+                    <button style={{ ...btn(THEME.gold, THEME.goldDark), width: '100%' }} type="submit">
+                      Request {currentWithdrawAsset.coin} Withdrawal
+                    </button>
+                  </form>
+                </div>
+
+                {withdrawals.length > 0 && (
+                  <div style={card}>
+                    <div style={{ fontSize: 12, fontWeight: 800, color: THEME.muted, marginBottom: 10 }}>WITHDRAWAL HISTORY</div>
+                    {withdrawals.map((wd) => (
+                      <div key={wd.id} style={{ borderBottom: `1px solid ${THEME.border}`, paddingBottom: 8, marginBottom: 8, fontSize: 12 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
+                          <strong>{Number(wd.amount)} {wd.coin} ({wd.network})</strong>
+                          <span style={{ fontWeight: 700, color: wd.status === 'paid' ? THEME.green : wd.status === 'rejected' ? THEME.red : THEME.gold, textTransform: 'uppercase' }}>
+                            {wd.status}
+                          </span>
+                        </div>
+                        <div style={{ color: THEME.muted, wordBreak: 'break-all', fontFamily: 'monospace', fontSize: 11 }}>To: {wd.to_address}</div>
+                        {wd.tx_hash && (
+                          <div style={{ color: THEME.green, wordBreak: 'break-all', fontFamily: 'monospace', fontSize: 11, marginTop: 2 }}>TX: {wd.tx_hash}</div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
             )}
           </div>
         )}
@@ -1300,7 +1487,38 @@ export default function App() {
                 )}
               </div>
             </div>
-            <div style={{ fontSize: 12, fontWeight: 800, color: THEME.gold, marginBottom: 8 }}>PENDING CRYPTO DEPOSITS</div>
+            <div style={{ fontSize: 12, fontWeight: 800, color: THEME.gold, marginBottom: 8 }}>PENDING WITHDRAWAL PAYOUTS</div>
+            {pendingWithdrawals.length === 0 && <div style={{ ...card, color: THEME.muted, fontSize: 13 }}>No pending withdrawal requests.</div>}
+            {pendingWithdrawals.map((wd) => (
+              <div key={wd.id} style={card}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+                  <strong>Withdraw #{wd.id} • {Number(wd.amount)} {wd.coin}</strong>
+                  <span style={{ fontSize: 11, color: THEME.gold }}>{wd.network}</span>
+                </div>
+                <div style={{ fontSize: 12, color: THEME.muted, marginBottom: 6 }}>
+                  User: @{wd.username || wd.user_id}
+                </div>
+                <div style={{ fontSize: 12, color: THEME.text, background: THEME.bg, padding: 8, borderRadius: 8, border: `1px solid ${THEME.border}`, wordBreak: 'break-all', fontFamily: 'monospace', marginBottom: 8, userSelect: 'all' }}>
+                  {wd.to_address}
+                </div>
+                <input
+                  style={{ ...input, fontSize: 12, padding: '8px 10px' }}
+                  placeholder="Optional payout TXID / Hash"
+                  value={wdTxInputs[wd.id] || ''}
+                  onChange={(e) => setWdTxInputs({ ...wdTxInputs, [wd.id]: e.target.value })}
+                />
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button style={{ ...btn(THEME.green, '#0B0E11'), flex: 1 }} onClick={() => handleApproveWithdrawal(wd.id)}>
+                    Mark Paid
+                  </button>
+                  <button style={{ ...btn(THEME.red, '#fff'), flex: 1 }} onClick={() => handleRejectWithdrawal(wd.id)}>
+                    Reject & Refund
+                  </button>
+                </div>
+              </div>
+            ))}
+
+            <div style={{ fontSize: 12, fontWeight: 800, color: THEME.gold, marginTop: 14, marginBottom: 8 }}>PENDING CRYPTO DEPOSITS</div>
             {pendingDeposits.length === 0 && <div style={{ ...card, color: THEME.muted, fontSize: 13 }}>No pending deposits.</div>}
             {pendingDeposits.map((dp) => (
               <div key={dp.id} style={card}>
