@@ -169,6 +169,8 @@ export default function App() {
   const [pendingWithdrawals, setPendingWithdrawals] = useState([]);
   const [wdTxInputs, setWdTxInputs] = useState({});
   const [platformFeePct, setPlatformFeePct] = useState(0.5);
+  const [zeroFeePasses, setZeroFeePasses] = useState(0);
+  const [adLoading, setAdLoading] = useState(false);
   const [feeInput, setFeeInput] = useState('0.5');
   const [feeRevenue, setFeeRevenue] = useState([]);
   const [feeSaving, setFeeSaving] = useState(false);
@@ -210,6 +212,7 @@ export default function App() {
       .then((d) => {
         setMe(d.user);
         setIsAdmin(Boolean(d.isAdmin));
+        setZeroFeePasses(Number(d.user?.zero_fee_passes || 0));
         if (d.feePercent != null) {
           setPlatformFeePct(Number(d.feePercent));
           setFeeInput(String(d.feePercent));
@@ -291,6 +294,29 @@ export default function App() {
     if (tab === 'trades') loadTrades();
     if (tab === 'admin' && isAdmin) loadAdminData();
   }, [tab, chainFilter, typeFilter, isAdmin]);
+
+  const handleWatchRewardedAd = async () => {
+    if (adLoading) return;
+    haptic('medium');
+    setStatusMsg('');
+    if (typeof window.show_12463759 !== 'function') {
+      setStatusMsg('Ad SDK still loading — wait 2 seconds and tap again.');
+      return;
+    }
+    setAdLoading(true);
+    try {
+      await window.show_12463759();
+      const d = await apiFetch('/api/rewards/claim-zero-fee', { method: 'POST' });
+      const passes = Number(d.zero_fee_passes || 1);
+      setZeroFeePasses(passes);
+      haptic('heavy');
+      setStatusMsg(`🎉 0% Fee Trade Pass unlocked! (${passes} active pass${passes > 1 ? 'es' : ''})`);
+    } catch (err) {
+      setStatusMsg('Ad closed early — watch the full ad to unlock a 0% Fee Trade Pass.');
+    } finally {
+      setAdLoading(false);
+    }
+  };
 
   const handleCopyAddress = (addr) => {
     haptic('medium');
@@ -576,6 +602,9 @@ export default function App() {
     haptic('medium');
     try {
       const d = await apiFetch(`/api/offers/${offerId}/accept`, { method: 'POST' });
+      if (Number(d.trade?.fee_percent) === 0 && zeroFeePasses > 0) {
+        setZeroFeePasses((p) => Math.max(0, p - 1));
+      }
       setStatusMsg(`Order matched — Trade #${d.trade.id} opened!`);
       setTab('trades');
       openTradeRoom(d.trade);
@@ -1461,6 +1490,28 @@ export default function App() {
                   <div style={{ fontWeight: 800, fontSize: 16, color: THEME.text }}>{Number(wallet?.btc_balance || 0)}</div>
                 </div>
               </div>
+            </div>
+
+            {/* Optional Rewarded Interstitial Perk (Zero Interruption) */}
+            <div style={{ ...card, background: 'linear-gradient(135deg, rgba(252, 213, 53, 0.12), rgba(14, 203, 129, 0.08))', borderColor: 'rgba(252, 213, 53, 0.35)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+              <div>
+                <div style={{ fontSize: 12, fontWeight: 800, color: THEME.gold }}>
+                  ⚡ 0% FEE TRADE PASS: {zeroFeePasses}
+                </div>
+                <div style={{ fontSize: 11, color: THEME.muted, marginTop: 2 }}>
+                  {zeroFeePasses > 0
+                    ? 'Your next P2P Buy order has 0% platform fee!'
+                    : `Watch 1 short sponsor ad to waive the ${platformFeePct}% fee on your next P2P trade.`}
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={adLoading}
+                onClick={handleWatchRewardedAd}
+                style={{ ...btn(THEME.gold, THEME.goldDark), padding: '8px 12px', fontSize: 11, whiteSpace: 'nowrap' }}
+              >
+                {adLoading ? 'Loading...' : '▶ +1 Free Pass'}
+              </button>
             </div>
 
             {/* Deposit / Withdraw Switcher */}
