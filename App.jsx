@@ -219,6 +219,21 @@ export default function App() {
         }
       })
       .catch((e) => setAuthError(e.message));
+
+    // Ensure Monetag SDK is loaded even if index.html is cached or in a subfolder
+    if (!document.querySelector('script[data-zone="12463759"]')) {
+      const s = document.createElement('script');
+      s.src = '//libtl.com/sdk.js';
+      s.setAttribute('data-zone', '12463759');
+      s.setAttribute('data-sdk', 'show_12463759');
+      s.async = true;
+      s.onload = () => {
+        if (typeof window.show_12463759 === 'function') {
+          window.show_12463759({ type: 'preload', timeout: 8 }).catch(() => {});
+        }
+      };
+      document.head.appendChild(s);
+    }
   }, []);
 
   const switchTab = (nextTab) => {
@@ -295,24 +310,57 @@ export default function App() {
     if (tab === 'admin' && isAdmin) loadAdminData();
   }, [tab, chainFilter, typeFilter, isAdmin]);
 
+  const loadMonetagSdk = () =>
+    new Promise((resolve, reject) => {
+      if (typeof window.show_12463759 === 'function') return resolve(window.show_12463759);
+      const urls = ['https://libtl.com/sdk.js', 'https://whephiwums.com/sdk.js'];
+      let idx = 0;
+      const tryNext = () => {
+        if (typeof window.show_12463759 === 'function') return resolve(window.show_12463759);
+        if (idx >= urls.length) return reject(new Error('Ad network unreachable on this connection.'));
+        const s = document.createElement('script');
+        s.src = urls[idx++];
+        s.setAttribute('data-zone', '12463759');
+        s.setAttribute('data-sdk', 'show_12463759');
+        s.async = true;
+        s.onload = () => {
+          if (typeof window.show_12463759 === 'function') resolve(window.show_12463759);
+          else tryNext();
+        };
+        s.onerror = () => tryNext();
+        document.head.appendChild(s);
+      };
+      tryNext();
+    });
+
   const handleWatchRewardedAd = async () => {
     if (adLoading) return;
     haptic('medium');
     setStatusMsg('');
-    if (typeof window.show_12463759 !== 'function') {
-      setStatusMsg('Ad SDK still loading — wait 2 seconds and tap again.');
-      return;
-    }
     setAdLoading(true);
     try {
-      await window.show_12463759();
+      const showAd = await loadMonetagSdk();
+      await showAd({
+        ymid: me ? String(me.id) : 'guest',
+        requestVar: 'zero_fee_pass',
+        timeout: 10,
+      });
       const d = await apiFetch('/api/rewards/claim-zero-fee', { method: 'POST' });
       const passes = Number(d.zero_fee_passes || 1);
       setZeroFeePasses(passes);
       haptic('heavy');
       setStatusMsg(`🎉 0% Fee Trade Pass unlocked! (${passes} active pass${passes > 1 ? 'es' : ''})`);
+      // Preload next ad in background
+      showAd({ type: 'preload', timeout: 8 }).catch(() => {});
     } catch (err) {
-      setStatusMsg('Ad closed early — watch the full ad to unlock a 0% Fee Trade Pass.');
+      const msg = String(err?.message || err || '');
+      if (msg.includes('unreachable')) {
+        setStatusMsg('Ad network blocked or unreachable — disable Private DNS / ad-blocker and retry.');
+      } else if (msg.toLowerCase().includes('empty') || msg.toLowerCase().includes('timeout')) {
+        setStatusMsg('No sponsor ad available right now — try again in a few seconds.');
+      } else {
+        setStatusMsg('Ad closed early — watch the full ad to unlock a 0% Fee Trade Pass.');
+      }
     } finally {
       setAdLoading(false);
     }
