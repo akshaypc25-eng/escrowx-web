@@ -99,6 +99,9 @@ export default function App() {
   const [disputeReason, setDisputeReason] = useState('');
   const [actionLoading, setActionLoading] = useState(false);
   const [qrUploading, setQrUploading] = useState(false);
+  const [tradeUpiInput, setTradeUpiInput] = useState('');
+  const [upiSaving, setUpiSaving] = useState(false);
+  const [copiedUpi, setCopiedUpi] = useState(false);
 
   const [disputes, setDisputes] = useState([]);
   const [pendingDeposits, setPendingDeposits] = useState([]);
@@ -113,6 +116,7 @@ export default function App() {
     price: '',
     price_currency: 'INR',
     terms: '',
+    upi_id: '',
     payment_qr: null,
   });
 
@@ -240,6 +244,34 @@ export default function App() {
     }
   };
 
+  const handleCopyUpi = (upi) => {
+    if (!upi) return;
+    navigator.clipboard?.writeText(upi);
+    setCopiedUpi(true);
+    setTimeout(() => setCopiedUpi(false), 2000);
+  };
+
+  const handleSaveTradeUpi = async (e) => {
+    e.preventDefault();
+    if (!activeTrade || !tradeUpiInput.trim() || upiSaving) return;
+    setUpiSaving(true);
+    setStatusMsg('');
+    try {
+      const d = await apiFetch(`/api/trades/${activeTrade.id}/upi`, {
+        method: 'POST',
+        body: JSON.stringify({ upi_id: tradeUpiInput.trim() }),
+      });
+      setActiveTrade(d.trade);
+      setTradeUpiInput('');
+      await refreshMessages(activeTrade.id);
+      setStatusMsg('UPI ID saved!');
+    } catch (err) {
+      setStatusMsg(`UPI save failed: ${err.message}`);
+    } finally {
+      setUpiSaving(false);
+    }
+  };
+
   const handleTradeQrUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file || !activeTrade) return;
@@ -262,6 +294,39 @@ export default function App() {
     }
   };
 
+  const handleDownloadQr = async (trade) => {
+    if (!trade?.payment_qr) return;
+    const fileUrl = `${API_URL}/api/trades/${trade.id}/qr.jpg`;
+    const fileName = `escrowx-trade-${trade.id}-qr.jpg`;
+    const tg = window.Telegram?.WebApp;
+
+    // 1. Native Telegram Mini App downloadFile (Bot API 8.0+)
+    if (tg && typeof tg.downloadFile === 'function') {
+      try {
+        tg.downloadFile({ url: fileUrl, file_name: fileName });
+        return;
+      } catch (_e) {}
+    }
+
+    // 2. Android Web Share API fallback (lets user save directly to Gallery / Photos / Files)
+    try {
+      const res = await fetch(trade.payment_qr);
+      const blob = await res.blob();
+      const file = new File([blob], fileName, { type: blob.type || 'image/jpeg' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: 'EscrowX Payment QR' });
+        return;
+      }
+    } catch (_e) {}
+
+    // 3. External browser fallback
+    if (tg && typeof tg.openLink === 'function') {
+      tg.openLink(fileUrl);
+    } else {
+      window.open(fileUrl, '_blank');
+    }
+  };
+
   const handleCreateOffer = async (e) => {
     e.preventDefault();
     setStatusMsg('');
@@ -278,10 +343,11 @@ export default function App() {
           price: Number(form.price),
           price_currency: form.price_currency,
           terms: form.terms.trim() || null,
+          upi_id: form.upi_id.trim() || null,
           payment_qr: form.payment_qr || null,
         }),
       });
-      setForm({ ...form, amount: '', payment_method: '', price: '', terms: '', payment_qr: null });
+      setForm({ ...form, amount: '', payment_method: '', price: '', terms: '', upi_id: '', payment_qr: null });
       setStatusMsg('Offer published!');
       setTab('offers');
     } catch (e) {
@@ -568,6 +634,8 @@ export default function App() {
             <input style={{ ...input, width: 100 }} placeholder="INR/USD" value={form.price_currency} onChange={(e) => setForm({ ...form, price_currency: e.target.value })} required />
           </div>
 
+          <input style={input} placeholder="UPI ID for Receiving INR (e.g. name@okaxis)" value={form.upi_id} onChange={(e) => setForm({ ...form, upi_id: e.target.value })} />
+
           <label style={{ display: 'block', background: '#0f172a', border: '1px dashed #38bdf8', borderRadius: 8, padding: 10, textAlign: 'center', marginBottom: 10, cursor: 'pointer', fontSize: 13, color: '#38bdf8' }}>
             {form.payment_qr ? '✅ INR Receiving QR Attached (Tap to change)' : '📷 Upload QR for Receiving INR (Optional)'}
             <input type="file" accept="image/*" onChange={handleFormQrSelect} style={{ display: 'none' }} />
@@ -640,11 +708,47 @@ export default function App() {
               </div>
             </div>
 
-            {/* INR Receiving QR Section */}
+            {/* INR Payment Details: Copyable UPI ID + QR Code */}
             <div style={{ background: '#0f172a', border: '1px solid #334155', borderRadius: 10, padding: 12, marginBottom: 12, textAlign: 'center' }}>
               <div style={{ fontSize: 12, fontWeight: 600, color: '#38bdf8', marginBottom: 8 }}>
-                {isSeller ? 'INR Receiving QR Code' : 'Scan Seller QR to Pay INR'}
+                {isSeller ? 'INR Receiving UPI ID & QR Code' : 'Pay INR via UPI ID or QR Code'}
               </div>
+
+              {activeTrade.upi_id ? (
+                <div style={{ background: '#1e293b', border: '1px solid #475569', borderRadius: 8, padding: '8px 10px', marginBottom: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                  <div style={{ textAlign: 'left', overflow: 'hidden' }}>
+                    <div style={{ fontSize: 10, color: '#94a3b8' }}>UPI ID</div>
+                    <div style={{ fontFamily: 'monospace', fontSize: 13, color: '#f8fafc', wordBreak: 'break-all', userSelect: 'all' }}>
+                      {activeTrade.upi_id}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyUpi(activeTrade.upi_id)}
+                    style={{ ...btn('#2563eb'), padding: '7px 12px', fontSize: 12, whiteSpace: 'nowrap' }}
+                  >
+                    {copiedUpi ? '✅ Copied' : '📋 Copy UPI'}
+                  </button>
+                </div>
+              ) : (
+                <div style={{ fontSize: 12, color: '#94a3b8', marginBottom: 8 }}>
+                  {isSeller ? 'No UPI ID added yet. Add your UPI ID below:' : 'Seller has not added a UPI ID yet.'}
+                </div>
+              )}
+
+              {isSeller && !isTradeClosed && (
+                <form onSubmit={handleSaveTradeUpi} style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
+                  <input
+                    style={{ ...input, marginBottom: 0, fontSize: 13, padding: '8px 10px' }}
+                    placeholder={activeTrade.upi_id ? 'Update UPI ID...' : 'Enter UPI ID (e.g. name@upi)'}
+                    value={tradeUpiInput}
+                    onChange={(e) => setTradeUpiInput(e.target.value)}
+                  />
+                  <button type="submit" disabled={upiSaving} style={{ ...btn('#2563eb'), whiteSpace: 'nowrap', padding: '8px 12px' }}>
+                    {upiSaving ? 'Saving...' : 'Save UPI'}
+                  </button>
+                </form>
+              )}
 
               {activeTrade.payment_qr ? (
                 <div>
@@ -654,13 +758,13 @@ export default function App() {
                     style={{ maxWidth: 210, width: '100%', borderRadius: 8, background: '#fff', padding: 6, marginBottom: 8 }}
                   />
                   <div>
-                    <a
-                      href={activeTrade.payment_qr}
-                      download={`escrowx-trade-${activeTrade.id}-qr.jpg`}
-                      style={{ fontSize: 12, color: '#38bdf8', textDecoration: 'underline' }}
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadQr(activeTrade)}
+                      style={{ ...btn('#0284c7'), fontSize: 12, padding: '8px 14px' }}
                     >
-                      Save / Download QR Image
-                    </a>
+                      📥 Save / Download QR Image
+                    </button>
                   </div>
                 </div>
               ) : (
