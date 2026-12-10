@@ -175,11 +175,20 @@ export default function App() {
   const [statusMsg, setStatusMsg] = useState('');
   const [loading, setLoading] = useState(false);
 
+  const [gcCode, setGcCode] = useState('');
+  const [gcNote, setGcNote] = useState('');
+  const [gcCardPhoto, setGcCardPhoto] = useState(null);
+  const [gcReceiptPhoto, setGcReceiptPhoto] = useState(null);
+  const [gcUploading, setGcUploading] = useState(false);
+  const [copiedGcCode, setCopiedGcCode] = useState(false);
+
   const [form, setForm] = useState({
     asset_choice: 'USDT_TRC20',
     amount: '',
     payment_type: 'fiat',
     payment_method: 'UPI / PhonePe',
+    giftcard_brand: 'Amazon Pay',
+    giftcard_country: 'IN',
     price: '',
     price_currency: 'INR',
     terms: '',
@@ -486,6 +495,52 @@ export default function App() {
     }
   };
 
+  const handleSelectGcFile = async (e, setter, label) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const compressed = await compressImageToDataUrl(file, 800);
+      setter(compressed);
+      setStatusMsg(`${label} attached!`);
+    } catch (err) {
+      setStatusMsg(`Image error: ${err.message}`);
+    }
+  };
+
+  const handleSubmitGiftCardProof = async (e) => {
+    e.preventDefault();
+    if (!activeTrade || gcUploading) return;
+    if (!gcCode.trim() || !gcCardPhoto || !gcReceiptPhoto) {
+      setStatusMsg('Error: Gift Card Code, Card Photo, and Purchase Receipt are all required.');
+      return;
+    }
+    haptic('heavy');
+    setGcUploading(true);
+    setStatusMsg('');
+    try {
+      const d = await apiFetch(`/api/trades/${activeTrade.id}/giftcard-proof`, {
+        method: 'POST',
+        body: JSON.stringify({
+          card_code: gcCode.trim(),
+          card_photo: gcCardPhoto,
+          receipt_photo: gcReceiptPhoto,
+          note: gcNote.trim() || null,
+        }),
+      });
+      setActiveTrade(d.trade);
+      setGcCode('');
+      setGcNote('');
+      setGcCardPhoto(null);
+      setGcReceiptPhoto(null);
+      await refreshMessages(activeTrade.id);
+      setStatusMsg('Gift Card proof submitted to Seller!');
+    } catch (err) {
+      setStatusMsg(`Error: ${err.message}`);
+    } finally {
+      setGcUploading(false);
+    }
+  };
+
   const handleCreateOffer = async (e) => {
     e.preventDefault();
     haptic('medium');
@@ -503,8 +558,10 @@ export default function App() {
           price: Number(form.price),
           price_currency: form.price_currency,
           terms: form.terms.trim() || null,
-          upi_id: form.upi_id.trim() || null,
-          payment_qr: form.payment_qr || null,
+          upi_id: form.payment_type === 'fiat' ? (form.upi_id.trim() || null) : null,
+          payment_qr: form.payment_type === 'fiat' ? (form.payment_qr || null) : null,
+          giftcard_brand: form.payment_type === 'giftcard' ? form.giftcard_brand : null,
+          giftcard_country: form.payment_type === 'giftcard' ? form.giftcard_country : null,
         }),
       });
       setForm({ ...form, amount: '', payment_method: 'UPI / PhonePe', price: '', terms: '', upi_id: '', payment_qr: null });
@@ -835,6 +892,11 @@ export default function App() {
                     <span style={{ fontSize: 11, fontWeight: 600, color: THEME.gold, borderLeft: `3px solid ${THEME.gold}`, paddingLeft: 6 }}>
                       {o.payment_method}
                     </span>
+                    {o.payment_type === 'giftcard' && (
+                      <span style={{ fontSize: 10, background: 'rgba(139, 92, 246, 0.18)', color: '#C4B5FD', padding: '2px 7px', borderRadius: 4, fontWeight: 700 }}>
+                        🎁 {o.giftcard_brand || 'Gift Card'} ({o.giftcard_country || 'GLOBAL'}) · Photo+Receipt Req
+                      </span>
+                    )}
                     {o.upi_id && (
                       <span style={{ fontSize: 10, background: THEME.surfaceAlt, color: THEME.muted, padding: '2px 7px', borderRadius: 4 }}>
                         UPI Ready
@@ -887,25 +949,89 @@ export default function App() {
 
             <label style={{ fontSize: 11, color: THEME.muted, display: 'block', marginBottom: 4 }}>Payment Method</label>
             <div style={{ display: 'flex', gap: 8 }}>
-              <select style={{ ...input, width: 120 }} value={form.payment_type} onChange={(e) => setForm({ ...form, payment_type: e.target.value })}>
-                <option value="fiat">Fiat</option>
+              <select
+                style={{ ...input, width: 125 }}
+                value={form.payment_type}
+                onChange={(e) => {
+                  const pt = e.target.value;
+                  setForm({
+                    ...form,
+                    payment_type: pt,
+                    payment_method: pt === 'giftcard' ? 'Amazon Pay Gift Card' : pt === 'crypto' ? 'USDT Swap' : 'UPI / PhonePe',
+                  });
+                }}
+              >
+                <option value="fiat">Fiat (UPI)</option>
                 <option value="giftcard">Gift Card</option>
                 <option value="crypto">Crypto</option>
               </select>
-              <input style={input} placeholder="e.g. UPI, PhonePe, IMPS" value={form.payment_method} onChange={(e) => setForm({ ...form, payment_method: e.target.value })} required />
+              <input
+                style={input}
+                placeholder={form.payment_type === 'giftcard' ? 'e.g. Amazon Pay / Apple / Steam' : 'e.g. UPI, PhonePe, IMPS'}
+                value={form.payment_method}
+                onChange={(e) => setForm({ ...form, payment_method: e.target.value })}
+                required
+              />
             </div>
 
-            <label style={{ fontSize: 11, color: THEME.muted, display: 'block', marginBottom: 4 }}>Your UPI ID (Buyers can copy with 1 tap)</label>
-            <input style={input} placeholder="e.g. trader@upi" value={form.upi_id} onChange={(e) => setForm({ ...form, upi_id: e.target.value })} />
-
-            <label style={{ display: 'block', background: THEME.bg, border: `1px dashed ${THEME.gold}`, borderRadius: 10, padding: 11, textAlign: 'center', marginBottom: 10, cursor: 'pointer', fontSize: 12, fontWeight: 600, color: THEME.gold }}>
-              {form.payment_qr ? '✅ INR Receiving QR Attached (Tap to change)' : '📷 Upload INR Receiving QR Code (Optional)'}
-              <input type="file" accept="image/*" onChange={handleFormQrSelect} style={{ display: 'none' }} />
-            </label>
-            {form.payment_qr && (
-              <div style={{ textAlign: 'center', marginBottom: 10 }}>
-                <img src={form.payment_qr} alt="QR Preview" style={{ maxWidth: 150, borderRadius: 8, border: `1px solid ${THEME.border}` }} />
+            {form.payment_type === 'giftcard' && (
+              <div style={{ background: THEME.bg, border: `1px solid ${THEME.border}`, borderRadius: 10, padding: 10, marginBottom: 10 }}>
+                <div style={{ fontSize: 11, fontWeight: 800, color: '#C4B5FD', marginBottom: 8 }}>
+                  🎁 GIFT CARD REQUIREMENTS (ANTI-FRAUD PROTECTED)
+                </div>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <div style={{ flex: 2 }}>
+                    <label style={{ fontSize: 10, color: THEME.muted, display: 'block', marginBottom: 3 }}>Card Brand</label>
+                    <select
+                      style={{ ...input, marginBottom: 6, fontSize: 13 }}
+                      value={form.giftcard_brand}
+                      onChange={(e) => setForm({ ...form, giftcard_brand: e.target.value, payment_method: `${e.target.value} Gift Card` })}
+                    >
+                      <option value="Amazon Pay">Amazon Pay</option>
+                      <option value="Apple / iTunes">Apple / iTunes</option>
+                      <option value="Google Play">Google Play</option>
+                      <option value="Steam Wallet">Steam Wallet</option>
+                      <option value="Flipkart">Flipkart</option>
+                      <option value="Razorpay / Visa">Visa / Mastercard</option>
+                    </select>
+                  </div>
+                  <div style={{ flex: 1 }}>
+                    <label style={{ fontSize: 10, color: THEME.muted, display: 'block', marginBottom: 3 }}>Region</label>
+                    <select
+                      style={{ ...input, marginBottom: 6, fontSize: 13 }}
+                      value={form.giftcard_country}
+                      onChange={(e) => setForm({ ...form, giftcard_country: e.target.value })}
+                    >
+                      <option value="IN">IN (₹)</option>
+                      <option value="US">US ($)</option>
+                      <option value="UK">UK (£)</option>
+                      <option value="EU">EU (€)</option>
+                      <option value="GLOBAL">GLOBAL</option>
+                    </select>
+                  </div>
+                </div>
+                <div style={{ fontSize: 11, color: THEME.muted, lineHeight: 1.4 }}>
+                  • Buyer must submit <b>Card Photo + Purchase Receipt + E-Code</b> in the Trade Room.<br />
+                  • Raw card code & photos are <b>auto-wiped</b> once the trade completes.
+                </div>
               </div>
+            )}
+
+            {form.payment_type === 'fiat' && (
+              <>
+                <label style={{ fontSize: 11, color: THEME.muted, display: 'block', marginBottom: 4 }}>Your UPI ID (Buyers can copy with 1 tap)</label>
+                <input style={input} placeholder="e.g. trader@upi" value={form.upi_id} onChange={(e) => setForm({ ...form, upi_id: e.target.value })} />
+
+                <label style={{ display: 'block', background: THEME.bg, border: `1px dashed ${THEME.gold}`, borderRadius: 10, padding: 11, textAlign: 'center', marginBottom: 10, cursor: 'pointer', fontSize: 12, fontWeight: 600, color: THEME.gold }}>
+                  {form.payment_qr ? '✅ INR Receiving QR Attached (Tap to change)' : '📷 Upload INR Receiving QR Code (Optional)'}
+                  <input type="file" accept="image/*" onChange={handleFormQrSelect} style={{ display: 'none' }} />
+                </label>
+                {form.payment_qr && (
+                  <div style={{ textAlign: 'center', marginBottom: 10 }}>
+                    <img src={form.payment_qr} alt="QR Preview" style={{ maxWidth: 150, borderRadius: 8, border: `1px solid ${THEME.border}` }} />
+                  </div>
+                )}
+              </>
             )}
 
             <input style={input} placeholder="Trade Terms (optional, e.g. Fast release)" value={form.terms} onChange={(e) => setForm({ ...form, terms: e.target.value })} />
@@ -1053,7 +1179,97 @@ export default function App() {
                 </div>
               </div>
 
-              {/* INR Payment Details: Copyable UPI ID + QR Code */}
+              {/* Gift Card Proof Vault (if Gift Card trade) OR INR UPI/QR Details */}
+              {activeTrade.giftcard_brand ? (
+                <div style={{ background: THEME.bg, border: `1px solid rgba(139, 92, 246, 0.45)`, borderRadius: 12, padding: 12, marginBottom: 12 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                    <span style={{ fontSize: 11, fontWeight: 800, color: '#C4B5FD', textTransform: 'uppercase' }}>
+                      🎁 {activeTrade.giftcard_brand} ({activeTrade.giftcard_country})
+                    </span>
+                    <span style={{ fontSize: 10, color: THEME.muted }}>Auto-wiped on close</span>
+                  </div>
+
+                  {activeTrade.giftcard_proof?.wiped ? (
+                    <div style={{ fontSize: 12, color: THEME.green, textAlign: 'center', padding: 10, background: THEME.surface, borderRadius: 8 }}>
+                      🔒 Gift card code & photos permanently wiped after trade completion.
+                    </div>
+                  ) : activeTrade.giftcard_proof ? (
+                    <div>
+                      <div style={{ background: THEME.surface, border: `1px solid ${THEME.border}`, borderRadius: 8, padding: '8px 10px', marginBottom: 8, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                        <div style={{ overflow: 'hidden' }}>
+                          <div style={{ fontSize: 10, color: THEME.muted }}>GIFT CARD CODE / PIN</div>
+                          <div style={{ fontFamily: 'monospace', fontSize: 13, fontWeight: 800, color: THEME.gold, wordBreak: 'break-all', userSelect: 'all' }}>
+                            {activeTrade.giftcard_proof.card_code}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            haptic('medium');
+                            navigator.clipboard?.writeText(activeTrade.giftcard_proof.card_code);
+                            setCopiedGcCode(true);
+                            setTimeout(() => setCopiedGcCode(false), 2000);
+                          }}
+                          style={{ ...btn(THEME.gold, THEME.goldDark), padding: '6px 10px', fontSize: 11, whiteSpace: 'nowrap' }}
+                        >
+                          {copiedGcCode ? '✓ Copied' : 'Copy Code'}
+                        </button>
+                      </div>
+
+                      {activeTrade.giftcard_proof.note && (
+                        <div style={{ fontSize: 11, color: THEME.muted, marginBottom: 8 }}>Note: {activeTrade.giftcard_proof.note}</div>
+                      )}
+
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                        <div style={{ textAlign: 'center' }}>
+                          <div style={{ fontSize: 10, color: THEME.muted, marginBottom: 4 }}>CARD PHOTO</div>
+                          <img src={activeTrade.giftcard_proof.card_photo} alt="Gift Card" style={{ width: '100%', maxHeight: 130, objectFit: 'cover', borderRadius: 8, border: `1px solid ${THEME.border}` }} />
+                        </div>
+                        <div style={{ textAlign: 'center' }}>
+                          <div style={{ fontSize: 10, color: THEME.muted, marginBottom: 4 }}>PURCHASE RECEIPT</div>
+                          <img src={activeTrade.giftcard_proof.receipt_photo} alt="Purchase Receipt" style={{ width: '100%', maxHeight: 130, objectFit: 'cover', borderRadius: 8, border: `1px solid ${THEME.border}` }} />
+                        </div>
+                      </div>
+                    </div>
+                  ) : isBuyer && !isTradeClosed ? (
+                    <form onSubmit={handleSubmitGiftCardProof}>
+                      <div style={{ fontSize: 11, color: THEME.muted, marginBottom: 8, lineHeight: 1.4 }}>
+                        ⚠️ Do NOT paste card codes in public chat. Upload all 3 items below to unlock <b>Payment Done</b>:
+                      </div>
+                      <input
+                        style={{ ...input, fontFamily: 'monospace', fontSize: 13, background: THEME.surface }}
+                        placeholder="Enter Gift Card Code / PIN"
+                        value={gcCode}
+                        onChange={(e) => setGcCode(e.target.value)}
+                        required
+                      />
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 8 }}>
+                        <label style={{ background: THEME.surface, border: `1px dashed ${gcCardPhoto ? THEME.green : THEME.gold}`, borderRadius: 8, padding: 9, textAlign: 'center', fontSize: 11, fontWeight: 700, color: gcCardPhoto ? THEME.green : THEME.gold, cursor: 'pointer' }}>
+                          {gcCardPhoto ? '✅ Card Photo' : '📷 1. Card Photo'}
+                          <input type="file" accept="image/*" onChange={(e) => handleSelectGcFile(e, setGcCardPhoto, 'Card Photo')} style={{ display: 'none' }} />
+                        </label>
+                        <label style={{ background: THEME.surface, border: `1px dashed ${gcReceiptPhoto ? THEME.green : THEME.gold}`, borderRadius: 8, padding: 9, textAlign: 'center', fontSize: 11, fontWeight: 700, color: gcReceiptPhoto ? THEME.green : THEME.gold, cursor: 'pointer' }}>
+                          {gcReceiptPhoto ? '✅ Receipt Photo' : '🧾 2. Receipt'}
+                          <input type="file" accept="image/*" onChange={(e) => handleSelectGcFile(e, setGcReceiptPhoto, 'Purchase Receipt')} style={{ display: 'none' }} />
+                        </label>
+                      </div>
+                      <input
+                        style={{ ...input, fontSize: 12, padding: '8px 10px', background: THEME.surface }}
+                        placeholder="Optional note (e.g. Store name / serial)"
+                        value={gcNote}
+                        onChange={(e) => setGcNote(e.target.value)}
+                      />
+                      <button type="submit" disabled={gcUploading} style={{ ...btn(THEME.gold, THEME.goldDark), width: '100%' }}>
+                        {gcUploading ? 'Uploading Proof...' : 'Submit Gift Card Proof'}
+                      </button>
+                    </form>
+                  ) : (
+                    <div style={{ fontSize: 12, color: THEME.muted, textAlign: 'center', padding: 8 }}>
+                      Waiting for Buyer to upload Card Photo, Purchase Receipt & Code...
+                    </div>
+                  )}
+                </div>
+              ) : (
               <div style={{ background: THEME.bg, border: `1px solid ${THEME.border}`, borderRadius: 12, padding: 12, marginBottom: 12, textAlign: 'center' }}>
                 <div style={{ fontSize: 11, fontWeight: 800, color: THEME.gold, letterSpacing: '0.4px', marginBottom: 8, textTransform: 'uppercase' }}>
                   {isSeller ? 'Your INR Receiving Details' : 'Seller INR Payment Details'}
@@ -1125,6 +1341,7 @@ export default function App() {
                   </label>
                 )}
               </div>
+              )}
 
               {/* Dual-Party "Payment Done" & "Payment Not Received" Buttons */}
               {!isTradeClosed && (
