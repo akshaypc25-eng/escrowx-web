@@ -161,6 +161,10 @@ export default function App() {
 
   const [disputes, setDisputes] = useState([]);
   const [pendingDeposits, setPendingDeposits] = useState([]);
+  const [platformFeePct, setPlatformFeePct] = useState(0.5);
+  const [feeInput, setFeeInput] = useState('0.5');
+  const [feeRevenue, setFeeRevenue] = useState([]);
+  const [feeSaving, setFeeSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -190,6 +194,10 @@ export default function App() {
       .then((d) => {
         setMe(d.user);
         setIsAdmin(Boolean(d.isAdmin));
+        if (d.feePercent != null) {
+          setPlatformFeePct(Number(d.feePercent));
+          setFeeInput(String(d.feePercent));
+        }
       })
       .catch((e) => setAuthError(e.message));
   }, []);
@@ -246,6 +254,11 @@ export default function App() {
       const d = await apiFetch('/api/admin/disputes');
       setDisputes(d.disputes || []);
       setPendingDeposits(d.pending_deposits || []);
+      setFeeRevenue(d.fee_revenue || []);
+      if (d.fee_percent != null) {
+        setPlatformFeePct(Number(d.fee_percent));
+        setFeeInput(String(d.fee_percent));
+      }
     } catch (e) {
       setStatusMsg(e.message);
     } finally {
@@ -287,6 +300,27 @@ export default function App() {
       loadWallet();
     } catch (err) {
       setStatusMsg(`Error: ${err.message}`);
+    }
+  };
+
+  const handleSaveFee = async (e) => {
+    e.preventDefault();
+    if (feeSaving) return;
+    haptic('medium');
+    setFeeSaving(true);
+    setStatusMsg('');
+    try {
+      const d = await apiFetch('/api/admin/settings/fee', {
+        method: 'POST',
+        body: JSON.stringify({ fee_percent: Number(feeInput) }),
+      });
+      setPlatformFeePct(Number(d.fee_percent));
+      setFeeInput(String(d.fee_percent));
+      setStatusMsg(`Platform trading fee updated to ${d.fee_percent}%!`);
+    } catch (err) {
+      setStatusMsg(`Error: ${err.message}`);
+    } finally {
+      setFeeSaving(false);
     }
   };
 
@@ -811,6 +845,20 @@ export default function App() {
             )}
 
             <input style={input} placeholder="Trade Terms (optional, e.g. Fast release)" value={form.terms} onChange={(e) => setForm({ ...form, terms: e.target.value })} />
+
+            {Number(form.amount) > 0 && (
+              <div style={{ background: THEME.bg, border: `1px solid ${THEME.border}`, borderRadius: 10, padding: 10, marginBottom: 12, fontSize: 12 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', color: THEME.muted, marginBottom: 4 }}>
+                  <span>Platform Fee ({platformFeePct}%)</span>
+                  <span>-{((Number(form.amount) * platformFeePct) / 100).toFixed(6).replace(/\.?0+$/, '')}</span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, color: THEME.green }}>
+                  <span>Net Buyer Receives</span>
+                  <span>{(Number(form.amount) - (Number(form.amount) * platformFeePct) / 100).toFixed(6).replace(/\.?0+$/, '')}</span>
+                </div>
+              </div>
+            )}
+
             <button style={{ ...btn(THEME.gold, THEME.goldDark), width: '100%', fontSize: 14 }} type="submit">
               Publish P2P Offer
             </button>
@@ -887,6 +935,20 @@ export default function App() {
                 <span style={{ background: THEME.bg, border: `1px solid ${THEME.border}`, padding: '4px 10px', borderRadius: 999, fontSize: 11, fontWeight: 800, color: activeTrade.status === 'released' ? THEME.green : activeTrade.status === 'disputed' ? THEME.red : THEME.gold }}>
                   {activeTrade.status.toUpperCase()}
                 </span>
+              </div>
+
+              {/* Fee & Net Settlement Breakdown */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', background: THEME.bg, border: `1px solid ${THEME.border}`, borderRadius: 10, padding: '8px 12px', marginBottom: 10, fontSize: 11 }}>
+                <div>
+                  <span style={{ color: THEME.muted }}>Escrow Fee ({Number(activeTrade.fee_percent ?? platformFeePct)}%): </span>
+                  <strong style={{ color: THEME.gold }}>{Number(activeTrade.fee_amount || 0)} {activeTrade.token}</strong>
+                </div>
+                <div>
+                  <span style={{ color: THEME.muted }}>Net Release: </span>
+                  <strong style={{ color: THEME.green }}>
+                    {Number(activeTrade.net_amount ?? (Number(activeTrade.amount) - Number(activeTrade.fee_amount || 0)))} {activeTrade.token}
+                  </strong>
+                </div>
               </div>
 
               {/* 3-Step Visual Stepper */}
@@ -1176,6 +1238,68 @@ export default function App() {
         {/* ================= ADMIN ARBITER TAB ================= */}
         {tab === 'admin' && isAdmin && (
           <div>
+            {/* Platform Fee Configuration & Revenue */}
+            <div style={card}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                <span style={{ fontSize: 12, fontWeight: 800, color: THEME.gold }}>PLATFORM TRADING FEE</span>
+                <span style={{ fontSize: 12, fontWeight: 800, color: THEME.green }}>Active: {platformFeePct}%</span>
+              </div>
+
+              <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
+                {['0', '0.5', '1', '2'].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setFeeInput(preset)}
+                    style={{
+                      flex: 1,
+                      padding: '6px 0',
+                      borderRadius: 6,
+                      border: `1px solid ${String(feeInput) === preset ? THEME.gold : THEME.border}`,
+                      background: String(feeInput) === preset ? 'rgba(252, 213, 53, 0.14)' : THEME.bg,
+                      color: String(feeInput) === preset ? THEME.gold : THEME.muted,
+                      fontSize: 12,
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {preset}%
+                  </button>
+                ))}
+              </div>
+
+              <form onSubmit={handleSaveFee} style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
+                <input
+                  style={{ ...input, marginBottom: 0, fontSize: 13 }}
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  max="20"
+                  placeholder="Fee % (0 - 20)"
+                  value={feeInput}
+                  onChange={(e) => setFeeInput(e.target.value)}
+                  required
+                />
+                <button type="submit" disabled={feeSaving} style={{ ...btn(THEME.gold, THEME.goldDark), whiteSpace: 'nowrap' }}>
+                  {feeSaving ? 'Saving...' : 'Update Fee'}
+                </button>
+              </form>
+
+              <div style={{ background: THEME.bg, borderRadius: 8, padding: 9, border: `1px solid ${THEME.border}` }}>
+                <div style={{ fontSize: 10, fontWeight: 700, color: THEME.muted, marginBottom: 4 }}>TOTAL FEE REVENUE EARNED</div>
+                {feeRevenue.length === 0 ? (
+                  <div style={{ fontSize: 12, color: THEME.muted }}>0 fees collected yet (auto-credits to your Admin wallet when trades complete).</div>
+                ) : (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                    {feeRevenue.map((r) => (
+                      <span key={r.token} style={{ fontSize: 12, fontWeight: 700, color: THEME.green, background: THEME.greenSoft, padding: '4px 8px', borderRadius: 6 }}>
+                        +{Number(r.total_fees)} {r.token} ({r.completed_trades} trades)
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
             <div style={{ fontSize: 12, fontWeight: 800, color: THEME.gold, marginBottom: 8 }}>PENDING CRYPTO DEPOSITS</div>
             {pendingDeposits.length === 0 && <div style={{ ...card, color: THEME.muted, fontSize: 13 }}>No pending deposits.</div>}
             {pendingDeposits.map((dp) => (
