@@ -171,6 +171,7 @@ export default function App() {
   const [authError, setAuthError] = useState('');
 
   const [offers, setOffers] = useState([]);
+  const [sideFilter, setSideFilter] = useState('ALL');
   const [coinPillFilter, setCoinPillFilter] = useState('ALL');
   const [chainFilter, setChainFilter] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
@@ -223,6 +224,7 @@ export default function App() {
   const [copiedGcCode, setCopiedGcCode] = useState(false);
 
   const [form, setForm] = useState({
+    offer_side: 'sell',
     asset_choice: 'USDT_TRC20',
     amount: '',
     payment_type: 'fiat',
@@ -290,6 +292,7 @@ export default function App() {
       if (chainFilter) params.set('chain', chainFilter);
       if (typeFilter) params.set('payment_type', typeFilter);
       if (currencyFilter) params.set('currency', currencyFilter);
+      if (sideFilter !== 'ALL') params.set('side', sideFilter);
       const d = await apiFetch(`/api/offers?${params.toString()}`);
       setOffers(d.offers || []);
     } catch (e) {
@@ -350,7 +353,7 @@ export default function App() {
     if (tab === 'wallet') loadWallet();
     if (tab === 'trades') loadTrades();
     if (tab === 'admin' && isAdmin) loadAdminData();
-  }, [tab, chainFilter, typeFilter, currencyFilter, isAdmin]);
+  }, [tab, sideFilter, chainFilter, typeFilter, currencyFilter, isAdmin]);
 
   const loadMonetagSdk = () =>
     new Promise((resolve, reject) => {
@@ -696,6 +699,7 @@ export default function App() {
       await apiFetch('/api/offers', {
         method: 'POST',
         body: JSON.stringify({
+          offer_side: form.offer_side,
           chain: chosen.chain,
           token: chosen.coin,
           amount: Number(form.amount),
@@ -933,6 +937,36 @@ export default function App() {
         {/* ================= OFFERS TAB (BINANCE P2P ORDERBOOK) ================= */}
         {tab === 'offers' && (
           <div>
+            {/* Ad Side Switcher: All / Sell Crypto Ads / Buy Crypto Ads */}
+            <div style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
+              {[
+                { id: 'ALL', label: 'All Ads', activeColor: THEME.gold, activeBg: 'rgba(252, 213, 53, 0.14)' },
+                { id: 'sell', label: 'Buy Crypto (Sell Ads)', activeColor: THEME.green, activeBg: THEME.greenSoft },
+                { id: 'buy', label: 'Sell Crypto (Buy Ads)', activeColor: THEME.red, activeBg: THEME.redSoft },
+              ].map((s) => {
+                const active = sideFilter === s.id;
+                return (
+                  <button
+                    key={s.id}
+                    onClick={() => { haptic('light'); setSideFilter(s.id); }}
+                    style={{
+                      flex: 1,
+                      padding: '8px 4px',
+                      borderRadius: 8,
+                      border: `1px solid ${active ? s.activeColor : THEME.border}`,
+                      background: active ? s.activeBg : THEME.surface,
+                      color: active ? s.activeColor : THEME.muted,
+                      fontWeight: 800,
+                      fontSize: 11,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {s.label}
+                  </button>
+                );
+              })}
+            </div>
+
             {/* Coin Filter Pills */}
             <div style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
               {['ALL', 'USDT', 'SOL', 'BTC'].map((sym) => {
@@ -993,6 +1027,7 @@ export default function App() {
 
             {filteredOffers.map((o) => {
               const ownOffer = me && String(o.seller_id) === String(me.id);
+              const isBuyAd = o.offer_side === 'buy';
               const amt = Number(o.amount);
               const totalPrice = Number(o.price);
               const unitRate = amt > 0 ? (totalPrice / amt).toFixed(2) : totalPrice;
@@ -1013,9 +1048,14 @@ export default function App() {
                         </div>
                       </div>
                     </div>
-                    <span style={{ fontSize: 11, fontWeight: 700, color: THEME.muted, background: THEME.surfaceAlt, padding: '3px 8px', borderRadius: 6, textTransform: 'uppercase' }}>
-                      {o.chain} · {o.token}
-                    </span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                      <span style={{ fontSize: 10, fontWeight: 800, color: isBuyAd ? THEME.red : THEME.green, background: isBuyAd ? THEME.redSoft : THEME.greenSoft, padding: '3px 7px', borderRadius: 5 }}>
+                        {isBuyAd ? 'BUY AD' : 'SELL AD'}
+                      </span>
+                      <span style={{ fontSize: 11, fontWeight: 700, color: THEME.muted, background: THEME.surfaceAlt, padding: '3px 8px', borderRadius: 6, textTransform: 'uppercase' }}>
+                        {o.chain} · {o.token}
+                      </span>
+                    </div>
                   </div>
 
                   {/* Rate & Quantity Row */}
@@ -1037,10 +1077,10 @@ export default function App() {
                       </span>
                     ) : (
                       <button
-                        style={{ ...btn(THEME.green, '#0B0E11'), padding: '10px 20px', fontSize: 14 }}
+                        style={{ ...btn(isBuyAd ? THEME.red : THEME.green, isBuyAd ? '#fff' : '#0B0E11'), padding: '10px 20px', fontSize: 14 }}
                         onClick={() => handleAcceptOffer(o.id)}
                       >
-                        Buy {o.token}
+                        {isBuyAd ? `Sell ${o.token}` : `Buy ${o.token}`}
                       </button>
                     )}
                   </div>
@@ -1088,9 +1128,55 @@ export default function App() {
         {/* ================= CREATE OFFER TAB ================= */}
         {tab === 'create' && (
           <form style={card} onSubmit={handleCreateOffer}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <h3 style={{ margin: 0, fontSize: 16 }}>Post P2P Sell Ad</h3>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+              <h3 style={{ margin: 0, fontSize: 16 }}>
+                {form.offer_side === 'sell' ? 'Post P2P Sell Ad' : 'Post P2P Buy Ad'}
+              </h3>
               <span style={{ fontSize: 11, color: THEME.gold, fontWeight: 700 }}>ESCROW PROTECTED</span>
+            </div>
+
+            {/* Sell Ad vs Buy Ad Toggle */}
+            <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+              <button
+                type="button"
+                onClick={() => { haptic('light'); setForm({ ...form, offer_side: 'sell' }); }}
+                style={{
+                  flex: 1,
+                  padding: '10px 8px',
+                  borderRadius: 10,
+                  border: `1px solid ${form.offer_side === 'sell' ? THEME.green : THEME.border}`,
+                  background: form.offer_side === 'sell' ? THEME.greenSoft : THEME.bg,
+                  color: form.offer_side === 'sell' ? THEME.green : THEME.muted,
+                  fontWeight: 800,
+                  fontSize: 12,
+                  cursor: 'pointer',
+                }}
+              >
+                I Want to SELL Crypto
+              </button>
+              <button
+                type="button"
+                onClick={() => { haptic('light'); setForm({ ...form, offer_side: 'buy' }); }}
+                style={{
+                  flex: 1,
+                  padding: '10px 8px',
+                  borderRadius: 10,
+                  border: `1px solid ${form.offer_side === 'buy' ? THEME.red : THEME.border}`,
+                  background: form.offer_side === 'buy' ? THEME.redSoft : THEME.bg,
+                  color: form.offer_side === 'buy' ? THEME.red : THEME.muted,
+                  fontWeight: 800,
+                  fontSize: 12,
+                  cursor: 'pointer',
+                }}
+              >
+                I Want to BUY Crypto
+              </button>
+            </div>
+
+            <div style={{ fontSize: 11, color: THEME.muted, background: THEME.bg, border: `1px solid ${THEME.border}`, borderRadius: 8, padding: '7px 10px', marginBottom: 10 }}>
+              {form.offer_side === 'sell'
+                ? 'You are selling Crypto (USDT/SOL/BTC) and receiving Fiat or a Gift Card.'
+                : 'You are buying Crypto (USDT/SOL/BTC) and paying with Fiat or a Gift Card.'}
             </div>
 
             <label style={{ fontSize: 11, color: THEME.muted, display: 'block', marginBottom: 4 }}>Asset & Network</label>
@@ -1236,7 +1322,7 @@ export default function App() {
             {form.payment_type === 'fiat' && (
               <div style={{ background: THEME.bg, border: `1px solid ${THEME.border}`, borderRadius: 10, padding: 10, marginBottom: 10 }}>
                 <div style={{ fontSize: 11, fontWeight: 800, color: THEME.green, marginBottom: 6 }}>
-                  🌍 INTERNATIONAL / BANK RECEIVING DETAILS
+                  {form.offer_side === 'sell' ? '🌍 INTERNATIONAL / BANK RECEIVING DETAILS' : '🌍 YOUR PAYING ACCOUNT / SENDER DETAILS (OPTIONAL)'}
                 </div>
                 <textarea
                   rows={3}
@@ -1279,8 +1365,8 @@ export default function App() {
               </div>
             )}
 
-            <button style={{ ...btn(THEME.gold, THEME.goldDark), width: '100%', fontSize: 14 }} type="submit">
-              Publish P2P Offer
+            <button style={{ ...btn(form.offer_side === 'buy' ? THEME.red : THEME.gold, form.offer_side === 'buy' ? '#fff' : THEME.goldDark), width: '100%', fontSize: 14 }} type="submit">
+              {form.offer_side === 'sell' ? 'Publish P2P Sell Ad' : 'Publish P2P Buy Ad'}
             </button>
           </form>
         )}
