@@ -41,6 +41,40 @@ const SUPPORTED_COINS = [
   },
 ];
 
+const FIAT_CURRENCIES = [
+  'USD', 'EUR', 'GBP', 'INR', 'AED', 'SAR', 'CAD', 'AUD', 'SGD',
+  'JPY', 'CNY', 'HKD', 'CHF', 'BRL', 'MXN', 'NGN', 'KES', 'ZAR',
+  'PHP', 'IDR', 'VND', 'THB', 'MYR', 'PKR', 'BDT', 'TRY', 'KRW'
+];
+
+const COUNTRIES = [
+  'Any Country (Global)', 'India', 'United States', 'United Kingdom', 'European Union',
+  'United Arab Emirates', 'Saudi Arabia', 'Canada', 'Australia', 'Singapore',
+  'Nigeria', 'Kenya', 'South Africa', 'Philippines', 'Indonesia', 'Vietnam',
+  'Thailand', 'Malaysia', 'Brazil', 'Mexico', 'Turkey', 'Japan', 'South Korea',
+  'Pakistan', 'Bangladesh', 'Hong Kong', 'Switzerland'
+];
+
+const GLOBAL_PAYMENT_METHODS = [
+  { label: 'Wise (TransferWise)', placeholder: 'Wise email / @wisetag / IBAN' },
+  { label: 'PayPal (Friends & Family)', placeholder: 'PayPal email or @paypal.me link' },
+  { label: 'Revolut', placeholder: '@revtag / Revolut IBAN or phone' },
+  { label: 'SWIFT / International Wire', placeholder: 'Beneficiary Name, IBAN / Account No, SWIFT/BIC, Bank Name' },
+  { label: 'SEPA Instant (EU)', placeholder: 'Account Holder Name + IBAN + BIC' },
+  { label: 'Zelle / ACH / Venmo (US)', placeholder: 'Zelle email/phone or @Venmo handle' },
+  { label: 'Faster Payments / UK Bank', placeholder: 'Account Name, Sort Code, Account Number' },
+  { label: 'UPI / IMPS / NEFT (India)', placeholder: 'UPI ID (e.g. trader@upi) or Bank IFSC + Account' },
+  { label: 'Payoneer', placeholder: 'Payoneer registered email' },
+  { label: 'Skrill / Neteller', placeholder: 'Skrill / Neteller email' },
+  { label: 'AirTM / Volet (Advcash)', placeholder: 'AirTM username or Volet wallet ID' },
+  { label: 'Alipay / WeChat Pay', placeholder: 'Alipay ID / Phone or WeChat ID' },
+  { label: 'PIX (Brazil)', placeholder: 'CPF / Email / Phone / Random PIX Key' },
+  { label: 'M-Pesa / Mobile Money', placeholder: 'Mobile Money phone number + Full Name' },
+  { label: 'Interac e-Transfer (Canada)', placeholder: 'Interac auto-deposit email' },
+  { label: 'PayNow / GrabPay (SG/SEA)', placeholder: 'PayNow mobile/UEN or GrabPay ID' },
+  { label: 'Custom International Method', placeholder: 'Enter payment app, account ID, IBAN, or instructions' },
+];
+
 // Pro Exchange Theme Tokens (Binance / Bybit Obsidian + Gold + Emerald)
 const THEME = {
   bg: '#0B0E11',
@@ -140,6 +174,7 @@ export default function App() {
   const [coinPillFilter, setCoinPillFilter] = useState('ALL');
   const [chainFilter, setChainFilter] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
+  const [currencyFilter, setCurrencyFilter] = useState('');
 
   const [wallet, setWallet] = useState(null);
   const [walletMode, setWalletMode] = useState('deposit');
@@ -163,6 +198,9 @@ export default function App() {
   const [tradeUpiInput, setTradeUpiInput] = useState('');
   const [upiSaving, setUpiSaving] = useState(false);
   const [copiedUpi, setCopiedUpi] = useState(false);
+  const [intlDetailsInput, setIntlDetailsInput] = useState('');
+  const [intlSaving, setIntlSaving] = useState(false);
+  const [copiedIntl, setCopiedIntl] = useState(false);
 
   const [disputes, setDisputes] = useState([]);
   const [pendingDeposits, setPendingDeposits] = useState([]);
@@ -188,11 +226,14 @@ export default function App() {
     asset_choice: 'USDT_TRC20',
     amount: '',
     payment_type: 'fiat',
-    payment_method: 'UPI / PhonePe',
+    payment_method: 'Wise (TransferWise)',
+    sender_country: 'Any Country (Global)',
+    receiver_country: 'Any Country (Global)',
+    payment_details: '',
     giftcard_brand: 'Amazon Pay',
-    giftcard_country: 'IN',
+    giftcard_country: 'GLOBAL',
     price: '',
-    price_currency: 'INR',
+    price_currency: 'USD',
     terms: '',
     upi_id: '',
     payment_qr: null,
@@ -248,6 +289,7 @@ export default function App() {
       const params = new URLSearchParams();
       if (chainFilter) params.set('chain', chainFilter);
       if (typeFilter) params.set('payment_type', typeFilter);
+      if (currencyFilter) params.set('currency', currencyFilter);
       const d = await apiFetch(`/api/offers?${params.toString()}`);
       setOffers(d.offers || []);
     } catch (e) {
@@ -308,7 +350,7 @@ export default function App() {
     if (tab === 'wallet') loadWallet();
     if (tab === 'trades') loadTrades();
     if (tab === 'admin' && isAdmin) loadAdminData();
-  }, [tab, chainFilter, typeFilter, isAdmin]);
+  }, [tab, chainFilter, typeFilter, currencyFilter, isAdmin]);
 
   const loadMonetagSdk = () =>
     new Promise((resolve, reject) => {
@@ -494,6 +536,36 @@ export default function App() {
     setTimeout(() => setCopiedUpi(false), 2000);
   };
 
+  const handleCopyIntl = (txt) => {
+    if (!txt) return;
+    haptic('medium');
+    navigator.clipboard?.writeText(txt);
+    setCopiedIntl(true);
+    setTimeout(() => setCopiedIntl(false), 2000);
+  };
+
+  const handleSaveIntlDetails = async (e) => {
+    e.preventDefault();
+    if (!activeTrade || !intlDetailsInput.trim() || intlSaving) return;
+    haptic('medium');
+    setIntlSaving(true);
+    setStatusMsg('');
+    try {
+      const d = await apiFetch(`/api/trades/${activeTrade.id}/payment-details`, {
+        method: 'POST',
+        body: JSON.stringify({ payment_details: intlDetailsInput.trim() }),
+      });
+      setActiveTrade(d.trade);
+      setIntlDetailsInput('');
+      await refreshMessages(activeTrade.id);
+      setStatusMsg('International payment details shared in Trade Room!');
+    } catch (err) {
+      setStatusMsg(`Save failed: ${err.message}`);
+    } finally {
+      setIntlSaving(false);
+    }
+  };
+
   const handleSaveTradeUpi = async (e) => {
     e.preventDefault();
     if (!activeTrade || !tradeUpiInput.trim() || upiSaving) return;
@@ -634,11 +706,14 @@ export default function App() {
           terms: form.terms.trim() || null,
           upi_id: form.payment_type === 'fiat' ? (form.upi_id.trim() || null) : null,
           payment_qr: form.payment_type === 'fiat' ? (form.payment_qr || null) : null,
+          payment_details: form.payment_details.trim() || null,
+          sender_country: form.sender_country || 'Any Country (Global)',
+          receiver_country: form.receiver_country || 'Any Country (Global)',
           giftcard_brand: form.payment_type === 'giftcard' ? form.giftcard_brand : null,
           giftcard_country: form.payment_type === 'giftcard' ? form.giftcard_country : null,
         }),
       });
-      setForm({ ...form, amount: '', payment_method: 'UPI / PhonePe', price: '', terms: '', upi_id: '', payment_qr: null });
+      setForm({ ...form, amount: '', price: '', terms: '', upi_id: '', payment_details: '', payment_qr: null });
       setStatusMsg('Offer published to P2P orderbook!');
       setTab('offers');
     } catch (e) {
@@ -884,20 +959,26 @@ export default function App() {
               })}
             </div>
 
-            {/* Network & Payment Type Filters */}
-            <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
-              <select style={{ ...input, marginBottom: 0, fontSize: 12, padding: '9px 10px' }} value={chainFilter} onChange={(e) => setChainFilter(e.target.value)}>
-                <option value="">All Networks</option>
+            {/* Network, Payment Type & Fiat Currency Filters */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 0.85fr', gap: 6, marginBottom: 12 }}>
+              <select style={{ ...input, marginBottom: 0, fontSize: 11, padding: '9px 8px' }} value={chainFilter} onChange={(e) => setChainFilter(e.target.value)}>
+                <option value="">All Chains</option>
                 <option value="tron">TRON (TRC20)</option>
                 <option value="evm">Ethereum (ERC20)</option>
                 <option value="solana">Solana</option>
                 <option value="bitcoin">Bitcoin</option>
               </select>
-              <select style={{ ...input, marginBottom: 0, fontSize: 12, padding: '9px 10px' }} value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
-                <option value="">All Payment Types</option>
-                <option value="fiat">Fiat (UPI / Bank)</option>
+              <select style={{ ...input, marginBottom: 0, fontSize: 11, padding: '9px 8px' }} value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
+                <option value="">All Methods</option>
+                <option value="fiat">International / Fiat</option>
                 <option value="giftcard">Gift Card</option>
                 <option value="crypto">Crypto</option>
+              </select>
+              <select style={{ ...input, marginBottom: 0, fontSize: 11, padding: '9px 8px' }} value={currencyFilter} onChange={(e) => setCurrencyFilter(e.target.value)}>
+                <option value="">All Fiat</option>
+                {FIAT_CURRENCIES.map((cur) => (
+                  <option key={cur} value={cur}>{cur}</option>
+                ))}
               </select>
             </div>
 
@@ -974,6 +1055,16 @@ export default function App() {
                         🎁 {o.giftcard_brand || 'Gift Card'} ({o.giftcard_country || 'GLOBAL'}) · Photo+Receipt Req
                       </span>
                     )}
+                    {(o.sender_country || o.receiver_country) && (
+                      <span style={{ fontSize: 10, background: 'rgba(14, 203, 129, 0.14)', color: THEME.green, padding: '2px 7px', borderRadius: 4, fontWeight: 700 }}>
+                        🌍 {o.sender_country === 'Any Country (Global)' ? 'Global' : (o.sender_country || 'Global')} → {o.receiver_country === 'Any Country (Global)' ? 'Global' : (o.receiver_country || 'Global')}
+                      </span>
+                    )}
+                    {o.payment_details && (
+                      <span style={{ fontSize: 10, background: THEME.surfaceAlt, color: THEME.text, padding: '2px 7px', borderRadius: 4 }}>
+                        Account Ready
+                      </span>
+                    )}
                     {o.upi_id && (
                       <span style={{ fontSize: 10, background: THEME.surfaceAlt, color: THEME.muted, padding: '2px 7px', borderRadius: 4 }}>
                         UPI Ready
@@ -1016,39 +1107,87 @@ export default function App() {
                 <input style={input} type="number" step="any" placeholder="e.g. 50" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} required />
               </div>
               <div style={{ flex: 1 }}>
-                <label style={{ fontSize: 11, color: THEME.muted, display: 'block', marginBottom: 4 }}>Total Fiat Price</label>
+                <label style={{ fontSize: 11, color: THEME.muted, display: 'block', marginBottom: 4 }}>Total Price & Currency</label>
                 <div style={{ display: 'flex', gap: 4 }}>
-                  <input style={input} type="number" step="any" placeholder="e.g. 4500" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} required />
-                  <input style={{ ...input, width: 64, textAlign: 'center', fontWeight: 700 }} value={form.price_currency} onChange={(e) => setForm({ ...form, price_currency: e.target.value })} required />
+                  <input style={input} type="number" step="any" placeholder="e.g. 50" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} required />
+                  <select
+                    style={{ ...input, width: 82, fontWeight: 700, padding: '11px 6px' }}
+                    value={form.price_currency}
+                    onChange={(e) => setForm({ ...form, price_currency: e.target.value })}
+                  >
+                    {FIAT_CURRENCIES.map((c) => (
+                      <option key={c} value={c}>{c}</option>
+                    ))}
+                  </select>
                 </div>
               </div>
             </div>
 
-            <label style={{ fontSize: 11, color: THEME.muted, display: 'block', marginBottom: 4 }}>Payment Method</label>
+            {/* Cross-Border Country Corridor (Any Country -> Any Country) */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <div>
+                <label style={{ fontSize: 11, color: THEME.muted, display: 'block', marginBottom: 4 }}>Buyer Country (From)</label>
+                <select
+                  style={{ ...input, fontSize: 12 }}
+                  value={form.sender_country}
+                  onChange={(e) => setForm({ ...form, sender_country: e.target.value })}
+                >
+                  {COUNTRIES.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label style={{ fontSize: 11, color: THEME.muted, display: 'block', marginBottom: 4 }}>Receiver Country (To)</label>
+                <select
+                  style={{ ...input, fontSize: 12 }}
+                  value={form.receiver_country}
+                  onChange={(e) => setForm({ ...form, receiver_country: e.target.value })}
+                >
+                  {COUNTRIES.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <label style={{ fontSize: 11, color: THEME.muted, display: 'block', marginBottom: 4 }}>Payment Category & International Rail</label>
             <div style={{ display: 'flex', gap: 8 }}>
               <select
-                style={{ ...input, width: 125 }}
+                style={{ ...input, width: 130 }}
                 value={form.payment_type}
                 onChange={(e) => {
                   const pt = e.target.value;
                   setForm({
                     ...form,
                     payment_type: pt,
-                    payment_method: pt === 'giftcard' ? 'Amazon Pay Gift Card' : pt === 'crypto' ? 'USDT Swap' : 'UPI / PhonePe',
+                    payment_method: pt === 'giftcard' ? 'Amazon Pay Gift Card' : pt === 'crypto' ? 'USDT Swap' : 'Wise (TransferWise)',
                   });
                 }}
               >
-                <option value="fiat">Fiat (UPI)</option>
+                <option value="fiat">International / Fiat</option>
                 <option value="giftcard">Gift Card</option>
                 <option value="crypto">Crypto</option>
               </select>
-              <input
-                style={input}
-                placeholder={form.payment_type === 'giftcard' ? 'e.g. Amazon Pay / Apple / Steam' : 'e.g. UPI, PhonePe, IMPS'}
-                value={form.payment_method}
-                onChange={(e) => setForm({ ...form, payment_method: e.target.value })}
-                required
-              />
+              {form.payment_type === 'fiat' ? (
+                <select
+                  style={input}
+                  value={GLOBAL_PAYMENT_METHODS.some((m) => m.label === form.payment_method) ? form.payment_method : 'Custom International Method'}
+                  onChange={(e) => setForm({ ...form, payment_method: e.target.value })}
+                >
+                  {GLOBAL_PAYMENT_METHODS.map((m) => (
+                    <option key={m.label} value={m.label}>{m.label}</option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  style={input}
+                  placeholder={form.payment_type === 'giftcard' ? 'e.g. Amazon Pay / Apple / Steam' : 'e.g. USDT / USDC Swap'}
+                  value={form.payment_method}
+                  onChange={(e) => setForm({ ...form, payment_method: e.target.value })}
+                  required
+                />
+              )}
             </div>
 
             {form.payment_type === 'giftcard' && (
@@ -1095,20 +1234,34 @@ export default function App() {
             )}
 
             {form.payment_type === 'fiat' && (
-              <>
-                <label style={{ fontSize: 11, color: THEME.muted, display: 'block', marginBottom: 4 }}>Your UPI ID (Buyers can copy with 1 tap)</label>
-                <input style={input} placeholder="e.g. trader@upi" value={form.upi_id} onChange={(e) => setForm({ ...form, upi_id: e.target.value })} />
+              <div style={{ background: THEME.bg, border: `1px solid ${THEME.border}`, borderRadius: 10, padding: 10, marginBottom: 10 }}>
+                <div style={{ fontSize: 11, fontWeight: 800, color: THEME.green, marginBottom: 6 }}>
+                  🌍 INTERNATIONAL / BANK RECEIVING DETAILS
+                </div>
+                <textarea
+                  rows={3}
+                  style={{ ...input, fontFamily: 'monospace', fontSize: 12, background: THEME.surface, resize: 'vertical' }}
+                  placeholder={
+                    GLOBAL_PAYMENT_METHODS.find((m) => m.label === form.payment_method)?.placeholder ||
+                    'Enter Wise email, PayPal, Revolut tag, IBAN, SWIFT/BIC, or Account No...'
+                  }
+                  value={form.payment_details}
+                  onChange={(e) => setForm({ ...form, payment_details: e.target.value })}
+                />
 
-                <label style={{ display: 'block', background: THEME.bg, border: `1px dashed ${THEME.gold}`, borderRadius: 10, padding: 11, textAlign: 'center', marginBottom: 10, cursor: 'pointer', fontSize: 12, fontWeight: 600, color: THEME.gold }}>
-                  {form.payment_qr ? '✅ INR Receiving QR Attached (Tap to change)' : '📷 Upload INR Receiving QR Code (Optional)'}
+                <label style={{ fontSize: 11, color: THEME.muted, display: 'block', marginBottom: 4 }}>UPI ID (If receiving in India — optional)</label>
+                <input style={{ ...input, background: THEME.surface }} placeholder="e.g. trader@upi" value={form.upi_id} onChange={(e) => setForm({ ...form, upi_id: e.target.value })} />
+
+                <label style={{ display: 'block', background: THEME.surface, border: `1px dashed ${THEME.gold}`, borderRadius: 10, padding: 10, textAlign: 'center', marginBottom: 4, cursor: 'pointer', fontSize: 12, fontWeight: 600, color: THEME.gold }}>
+                  {form.payment_qr ? '✅ Payment QR Attached (Tap to change)' : '📷 Upload Payment QR Code (Wise / PayPal / UPI / Alipay)'}
                   <input type="file" accept="image/*" onChange={handleFormQrSelect} style={{ display: 'none' }} />
                 </label>
                 {form.payment_qr && (
-                  <div style={{ textAlign: 'center', marginBottom: 10 }}>
+                  <div style={{ textAlign: 'center', marginTop: 8 }}>
                     <img src={form.payment_qr} alt="QR Preview" style={{ maxWidth: 150, borderRadius: 8, border: `1px solid ${THEME.border}` }} />
                   </div>
                 )}
-              </>
+              </div>
             )}
 
             <input style={input} placeholder="Trade Terms (optional, e.g. Fast release)" value={form.terms} onChange={(e) => setForm({ ...form, terms: e.target.value })} />
@@ -1348,9 +1501,57 @@ export default function App() {
                 </div>
               ) : (
               <div style={{ background: THEME.bg, border: `1px solid ${THEME.border}`, borderRadius: 12, padding: 12, marginBottom: 12, textAlign: 'center' }}>
-                <div style={{ fontSize: 11, fontWeight: 800, color: THEME.gold, letterSpacing: '0.4px', marginBottom: 8, textTransform: 'uppercase' }}>
-                  {isSeller ? 'Your INR Receiving Details' : 'Seller INR Payment Details'}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                  <span style={{ fontSize: 11, fontWeight: 800, color: THEME.gold, letterSpacing: '0.4px', textTransform: 'uppercase' }}>
+                    🌍 International / Fiat Payment
+                  </span>
+                  {(activeTrade.sender_country || activeTrade.receiver_country) && (
+                    <span style={{ fontSize: 10, fontWeight: 700, color: THEME.green, background: THEME.greenSoft, padding: '2px 7px', borderRadius: 999 }}>
+                      {activeTrade.sender_country === 'Any Country (Global)' ? 'Global' : (activeTrade.sender_country || 'Global')} → {activeTrade.receiver_country === 'Any Country (Global)' ? 'Global' : (activeTrade.receiver_country || 'Global')}
+                    </span>
+                  )}
                 </div>
+
+                {/* Shared International Payment Details (Wise / IBAN / SWIFT / PayPal / Revolut / Bank) */}
+                {activeTrade.payment_details && (
+                  <div style={{ background: THEME.surface, border: `1px solid ${THEME.border}`, borderRadius: 10, padding: '9px 10px', marginBottom: 10, textAlign: 'left' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                      <span style={{ fontSize: 10, fontWeight: 700, color: THEME.green }}>SHARED ACCOUNT / TRANSFER DETAILS</span>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyIntl(activeTrade.payment_details)}
+                        style={{ ...btn(THEME.gold, THEME.goldDark), padding: '4px 10px', fontSize: 11 }}
+                      >
+                        {copiedIntl ? '✓ Copied' : 'Copy Details'}
+                      </button>
+                    </div>
+                    <div style={{ fontFamily: 'monospace', fontSize: 12, color: THEME.text, whiteSpace: 'pre-wrap', wordBreak: 'break-all', userSelect: 'all', lineHeight: 1.45 }}>
+                      {activeTrade.payment_details}
+                    </div>
+                  </div>
+                )}
+
+                {/* Both Seller AND Buyer can add/share their International Payment Account or Sender Reference */}
+                {!isTradeClosed && (
+                  <form onSubmit={handleSaveIntlDetails} style={{ marginBottom: 10, textAlign: 'left' }}>
+                    <div style={{ fontSize: 10, color: THEME.muted, marginBottom: 4 }}>
+                      {isSeller
+                        ? 'Share / update your receiving IBAN, SWIFT, Wise, PayPal, Revolut, or Bank details:'
+                        : 'Share your sender account / transfer reference or receiving details (if swapping):'}
+                    </div>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <input
+                        style={{ ...input, marginBottom: 0, fontSize: 12, padding: '8px 10px', background: THEME.surface }}
+                        placeholder={isSeller ? 'e.g. Wise: name@email.com / IBAN / SWIFT...' : 'e.g. Sent from Wise @name / Ref #...'}
+                        value={intlDetailsInput}
+                        onChange={(e) => setIntlDetailsInput(e.target.value)}
+                      />
+                      <button type="submit" disabled={intlSaving} style={{ ...btn(THEME.green, '#0B0E11'), whiteSpace: 'nowrap', padding: '8px 12px', fontSize: 12 }}>
+                        {intlSaving ? '...' : 'Share'}
+                      </button>
+                    </div>
+                  </form>
+                )}
 
                 {activeTrade.upi_id ? (
                   <div style={{ background: THEME.surface, border: `1px solid ${THEME.border}`, borderRadius: 10, padding: '9px 10px', marginBottom: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
